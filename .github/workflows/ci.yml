@@ -141,7 +141,7 @@ jobs:
           const domain = policies.find(p => p.subjects.includes('water.example.test'));
           const ip = policies.find(p => p.subjects.includes('192.0.2.1'));
           assert.equal(domain.issuers[0].module, 'acme');
-          assert.equal(domain.issuers[0].challenges.tlsalpn.disabled, true);
+          assert.equal(domain.issuers[0].challenges['tls-alpn'].disabled, true);
           assert.equal(ip.issuers[0].profile, 'shortlived');
           const routes = JSON.stringify(config.apps.http.servers);
           assert.ok(routes.includes('/api/*'));
