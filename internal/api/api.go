@@ -1,0 +1,416 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"github.com/go-sql-driver/mysql"
+	"github.com/kkkcreate/water-reminder-server/internal/database"
+	"github.com/kkkcreate/water-reminder-server/internal/mailer"
+	"github.com/kkkcreate/water-reminder-server/internal/model"
+	"golang.org/x/crypto/bcrypt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/mail"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+type User struct {
+	ID       uint64 `json:"id"`
+	Email    string `json:"email"`
+	Nickname string `json:"nickname"`
+}
+type Config struct {
+	Mailer     mailer.Sender
+	CodeKey    string
+	TrustProxy bool
+	Secure     bool
+	Origin     string
+	WebDir     string
+}
+type bucket struct {
+	n     int
+	until time.Time
+}
+type Server struct {
+	DB     *sql.DB
+	Cfg    Config
+	mu     sync.Mutex
+	limits map[string]bucket
+}
+type userKey struct{}
+
+func New(db *sql.DB, c Config) http.Handler {
+	s := &Server{DB: db, Cfg: c, limits: map[string]bucket{}}
+	m := http.NewServeMux()
+	m.HandleFunc("GET /api/health", s.health)
+	m.HandleFunc("POST /api/auth/register", s.register)
+	m.HandleFunc("POST /api/auth/email-code", s.sendCode)
+	m.HandleFunc("POST /api/auth/reset-password", s.resetPassword)
+	m.HandleFunc("POST /api/auth/login", s.login)
+	m.Handle("POST /api/auth/logout", s.auth(http.HandlerFunc(s.logout)))
+	m.Handle("GET /api/me", s.auth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { respond(w, 200, r.Context().Value(userKey{})) })))
+	m.Handle("GET /api/state", s.auth(http.HandlerFunc(s.state)))
+	m.Handle("PUT /api/state", s.auth(http.HandlerFunc(s.save)))
+	m.Handle("POST /api/migrations/local", s.auth(http.HandlerFunc(s.migrate)))
+	m.Handle("GET /api/leaderboard", s.auth(http.HandlerFunc(s.leaderboard)))
+	m.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "接口不存在") })
+	files := http.FileServer(http.Dir(c.WebDir))
+	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" && r.Method != "HEAD" {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		if r.URL.Path != "/" && (!strings.HasSuffix(r.URL.Path, ".js") && !strings.HasSuffix(r.URL.Path, ".css") && !strings.HasSuffix(r.URL.Path, ".html")) {
+			http.NotFound(w, r)
+			return
+		}
+		files.ServeHTTP(w, r)
+	})
+	return s.guard(m)
+}
+func respond(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+func fail(w http.ResponseWriter, status int, msg string) {
+	respond(w, status, map[string]string{"error": msg})
+}
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<20)
+	d := json.NewDecoder(r.Body)
+	d.DisallowUnknownFields()
+	if e := d.Decode(v); e != nil {
+		fail(w, 400, "请求格式无效或数据超过 16 MiB")
+		return false
+	}
+	if d.Decode(&struct{}{}) != io.EOF {
+		fail(w, 400, "请求只能包含一个 JSON 对象")
+		return false
+	}
+	return true
+}
+func (s *Server) guard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'")
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			w.Header().Set("Cache-Control", "no-store")
+			if r.Method != "GET" {
+				if r.Header.Get("X-Qingyin-Request") != "1" {
+					fail(w, 403, "缺少请求验证头")
+					return
+				}
+				origin := r.Header.Get("Origin")
+				if origin != "" && origin != s.Cfg.Origin {
+					fail(w, 403, "请求来源不允许")
+					return
+				}
+			}
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+func (s *Server) limited(r *http.Request) bool {
+	host, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if s.Cfg.TrustProxy {
+		if ip := net.ParseIP(r.Header.Get("X-Qingyin-Client-IP")); ip != nil {
+			host = ip.String()
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	if len(s.limits) > 10000 {
+		for k, v := range s.limits {
+			if now.After(v.until) {
+				delete(s.limits, k)
+			}
+		}
+		if len(s.limits) > 10000 {
+			return true
+		}
+	}
+	b := s.limits[host]
+	if now.After(b.until) {
+		b = bucket{until: now.Add(time.Minute)}
+	}
+	b.n++
+	s.limits[host] = b
+	return b.n > 30
+}
+func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if s.DB.PingContext(ctx) != nil {
+		fail(w, 503, "数据库不可用")
+		return
+	}
+	respond(w, 200, map[string]bool{"ok": true})
+}
+func token(r *http.Request) string {
+	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+		return strings.TrimPrefix(h, "Bearer ")
+	}
+	if c, e := r.Cookie("qingyin_session"); e == nil {
+		return c.Value
+	}
+	return ""
+}
+func (s *Server) auth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw := token(r)
+		if len(raw) != 64 {
+			fail(w, 401, "请登录或重新登录")
+			return
+		}
+		hash := sha256.Sum256([]byte(raw))
+		var u User
+		e := s.DB.QueryRowContext(r.Context(), "SELECT u.id,u.email,u.nickname FROM sessions s JOIN users u ON u.id=s.user_id WHERE token_hash=? AND expires_at>UTC_TIMESTAMP(6)", hash[:]).Scan(&u.ID, &u.Email, &u.Nickname)
+		if e != nil {
+			if !errors.Is(e, sql.ErrNoRows) {
+				log.Printf("session lookup: %v", e)
+			}
+			fail(w, 401, "登录已失效，请重新登录")
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey{}, u)))
+	})
+}
+func (s *Server) issue(w http.ResponseWriter, r *http.Request, u User, expectedHash []byte) {
+	buf := make([]byte, 32)
+	if _, e := rand.Read(buf); e != nil {
+		fail(w, 500, "无法创建会话")
+		return
+	}
+	raw := hex.EncodeToString(buf)
+	hash := sha256.Sum256([]byte(raw))
+	expires := time.Now().UTC().Add(7 * 24 * time.Hour)
+	tx, e := s.DB.BeginTx(r.Context(), nil)
+	if e != nil {
+		fail(w, 500, "无法创建会话")
+		return
+	}
+	defer tx.Rollback()
+	var currentHash []byte
+	if e = tx.QueryRowContext(r.Context(), "SELECT password_hash FROM users WHERE id=? FOR UPDATE", u.ID).Scan(&currentHash); e != nil || !bytes.Equal(currentHash, expectedHash) {
+		fail(w, 401, "密码已更改，请重新登录")
+		return
+	}
+	_, e = tx.ExecContext(r.Context(), "INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)", hash[:], u.ID, expires)
+	if e != nil {
+		fail(w, 500, "无法创建会话")
+		return
+	}
+	if e = tx.Commit(); e != nil {
+		fail(w, 500, "无法创建会话")
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: "qingyin_session", Value: raw, Path: "/", HttpOnly: true, Secure: s.Cfg.Secure, SameSite: http.SameSiteStrictMode, Expires: expires, MaxAge: 7 * 86400})
+	respond(w, 200, map[string]any{"user": u, "token": raw, "expiresAt": expires})
+}
+
+type credentials struct {
+	Code     string `json:"code"`
+	Email    string `json:"email"`
+	Password string `json:"password"`
+	Nickname string `json:"nickname"`
+}
+
+func (s *Server) register(w http.ResponseWriter, r *http.Request) {
+	if s.limited(r) {
+		fail(w, 429, "操作过于频繁，请稍后重试")
+		return
+	}
+	var v credentials
+	if !decode(w, r, &v) {
+		return
+	}
+	v.Email = strings.ToLower(strings.TrimSpace(v.Email))
+	v.Nickname = strings.TrimSpace(v.Nickname)
+	addr, e := mail.ParseAddress(v.Email)
+	if e != nil || addr.Address != v.Email || len(v.Email) > 254 || len(v.Password) < 12 || len(v.Password) > 72 || utf8.RuneCountInString(v.Nickname) < 1 || utf8.RuneCountInString(v.Nickname) > 40 {
+		fail(w, 400, "邮箱格式无效，昵称限 1–40 字，密码需 12–72 字节")
+		return
+	}
+	if e := s.consumeCode(r.Context(), v.Email, "register", v.Code); e != nil {
+		fail(w, 400, "请先验证邮箱：验证码无效、已使用或已过期")
+		return
+	}
+	hash, e := bcrypt.GenerateFromPassword([]byte(v.Password), 12)
+	if e != nil {
+		fail(w, 500, "注册失败")
+		return
+	}
+	d := model.Fresh()
+	settings, _ := json.Marshal(d.Settings)
+	tx, e := s.DB.BeginTx(r.Context(), nil)
+	if e != nil {
+		fail(w, 500, "注册失败")
+		return
+	}
+	defer tx.Rollback()
+	res, e := tx.ExecContext(r.Context(), "INSERT INTO users(email,nickname,password_hash,settings) VALUES(?,?,?,?)", v.Email, v.Nickname, hash, settings)
+	if e != nil {
+		var me *mysql.MySQLError
+		if errors.As(e, &me) && me.Number == 1062 {
+			fail(w, 409, "邮箱已注册")
+		} else {
+			fail(w, 500, "注册失败")
+		}
+		return
+	}
+	id, _ := res.LastInsertId()
+	if _, e = tx.ExecContext(r.Context(), "INSERT INTO goals(user_id,day,amount) VALUES(?,?,?)", id, model.Today(), d.Settings.Goal); e != nil {
+		fail(w, 500, "注册失败")
+		return
+	}
+	if e = tx.Commit(); e != nil {
+		fail(w, 500, "注册失败")
+		return
+	}
+	s.issue(w, r, User{uint64(id), v.Email, v.Nickname}, hash)
+}
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	if s.limited(r) {
+		fail(w, 429, "操作过于频繁，请稍后重试")
+		return
+	}
+	var v credentials
+	if !decode(w, r, &v) {
+		return
+	}
+	var u User
+	var hash []byte
+	e := s.DB.QueryRowContext(r.Context(), "SELECT id,email,nickname,password_hash FROM users WHERE email=?", strings.ToLower(strings.TrimSpace(v.Email))).Scan(&u.ID, &u.Email, &u.Nickname, &hash)
+	if e != nil {
+		hash = []byte("$2a$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW")
+	}
+	valid := bcrypt.CompareHashAndPassword(hash, []byte(v.Password)) == nil
+	if e != nil || !valid {
+		fail(w, 401, "邮箱或密码不正确")
+		return
+	}
+	s.issue(w, r, u, hash)
+}
+func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	h := sha256.Sum256([]byte(token(r)))
+	if _, e := s.DB.ExecContext(r.Context(), "DELETE FROM sessions WHERE token_hash=?", h[:]); e != nil {
+		fail(w, 500, "退出失败，请重试")
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: "qingyin_session", Path: "/", MaxAge: -1, HttpOnly: true, Secure: s.Cfg.Secure, SameSite: http.SameSiteStrictMode})
+	respond(w, 200, map[string]bool{"ok": true})
+}
+func (s *Server) state(w http.ResponseWriter, r *http.Request) {
+	u := r.Context().Value(userKey{}).(User)
+	d, e := database.Snapshot(r.Context(), s.DB, u.ID)
+	if e != nil {
+		fail(w, 500, "读取失败")
+		return
+	}
+	respond(w, 200, d)
+}
+func (s *Server) write(w http.ResponseWriter, r *http.Request, merge bool) {
+	u := r.Context().Value(userKey{}).(User)
+	var d model.Data
+	if !decode(w, r, &d) {
+		return
+	}
+	if e := model.Validate(d); e != nil {
+		fail(w, 400, e.Error())
+		return
+	}
+	data, added, e := database.Save(r.Context(), s.DB, u.ID, d, merge)
+	if e != nil {
+		if errors.Is(e, database.ErrConflict) {
+			fail(w, 409, e.Error())
+		} else {
+			log.Printf("save user %d: %v", u.ID, e)
+			fail(w, 400, "保存失败：记录冲突、数据超限或数据库暂不可用，请刷新后重试")
+		}
+		return
+	}
+	if merge {
+		respond(w, 200, map[string]any{"data": data, "imported": added, "skipped": len(d.Records) - added})
+	} else {
+		respond(w, 200, data)
+	}
+}
+func (s *Server) save(w http.ResponseWriter, r *http.Request)    { s.write(w, r, false) }
+func (s *Server) migrate(w http.ResponseWriter, r *http.Request) { s.write(w, r, true) }
+func (s *Server) leaderboard(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.Query().Get("period")
+	from, to, e := model.Period(p, time.Now())
+	if e != nil {
+		fail(w, 400, e.Error())
+		return
+	}
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	if page < 1 {
+		page = 1
+	}
+	if page > 1000000 {
+		fail(w, 400, "页码过大")
+		return
+	}
+	const size = 50
+	type row struct {
+		Rank     int    `json:"rank"`
+		UserID   uint64 `json:"userId"`
+		Nickname string `json:"nickname"`
+		Amount   int64  `json:"amount"`
+	}
+	tx, e := s.DB.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	if e != nil {
+		fail(w, 500, "排行榜读取失败")
+		return
+	}
+	defer tx.Rollback()
+	var total int
+	if e = tx.QueryRowContext(r.Context(), "SELECT COUNT(*) FROM users").Scan(&total); e != nil {
+		fail(w, 500, "排行榜读取失败")
+		return
+	}
+	rows, e := tx.QueryContext(r.Context(), "SELECT RANK() OVER(ORDER BY total DESC),id,nickname,total FROM (SELECT u.id,u.nickname,COALESCE(SUM(r.amount),0) total FROM users u LEFT JOIN records r ON r.user_id=u.id AND r.day>=? AND r.day<? GROUP BY u.id,u.nickname) scores ORDER BY total DESC,id LIMIT ? OFFSET ?", from, to, size, (page-1)*size)
+	if e != nil {
+		fail(w, 500, "排行榜读取失败")
+		return
+	}
+	list := []row{}
+	for rows.Next() {
+		var x row
+		if e = rows.Scan(&x.Rank, &x.UserID, &x.Nickname, &x.Amount); e != nil {
+			rows.Close()
+			fail(w, 500, "排行榜读取失败")
+			return
+		}
+		list = append(list, x)
+	}
+	e = rows.Err()
+	rows.Close()
+	if e != nil {
+		fail(w, 500, "排行榜读取失败")
+		return
+	}
+	if e = tx.Commit(); e != nil {
+		fail(w, 500, "排行榜读取失败")
+		return
+	}
+	respond(w, 200, map[string]any{"items": list, "total": total, "page": page, "pageSize": size, "from": from, "toExclusive": to, "timezone": "Asia/Shanghai", "period": p})
+}

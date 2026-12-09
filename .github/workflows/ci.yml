@@ -1,0 +1,47 @@
+name: Go and MySQL
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: test-password
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: qingyin
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -ptest-password"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...
+        env:
+          TEST_MYSQL_DSN: 'root:test-password@tcp(127.0.0.1:3306)/?parseTime=true'
+      - run: go build ./cmd/server
+      - run: docker build -t qingyin-server:test .
+      - name: Verify container startup and web assets
+        run: |
+          docker run -d --name qingyin-test --network host \
+            -e MYSQL_DSN='root:test-password@tcp(127.0.0.1:3306)/qingyin?parseTime=true' \
+            -e EMAIL_CODE_KEY='ci-only-test-key-with-more-than-32-characters' \
+            -e COOKIE_SECURE=false qingyin-server:test
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/api/health; then
+              curl -fsS http://127.0.0.1:8080/ -o /tmp/qingyin-index.html
+              test -s /tmp/qingyin-index.html
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs qingyin-test
+          exit 1

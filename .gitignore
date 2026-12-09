@@ -1,0 +1,8 @@
+/.local/
+/bin/
+/.env
+*.log
+*.exe
+*.test
+coverage.out
+.DS_Store

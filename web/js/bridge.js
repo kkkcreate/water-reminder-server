@@ -1,0 +1,31 @@
+if (window.__TAURI__) {
+const invoke = async (command, args) => { try { return await window.__TAURI__.core.invoke(command,args); } catch(e) { throw new Error(String(e)); } };
+window.water = {
+ desktop: true,
+ cloud: (action,value={}) => invoke('cloud_action',{action,value}),
+ getState: () => invoke('get_state'), add: (amount,day) => invoke('add_water',{amount,day:day||null}), remove: id => invoke('remove_water',{id}),
+ saveSettings: value => invoke('save_settings',{value}), preview: placement => invoke('preview_reminder',{placement}),
+ dismiss: snooze => invoke('dismiss_reminder',{snooze}), closePreview: () => invoke('close_preview'),
+ export: () => invoke('export_data'), import: () => invoke('import_data'),
+ subscribe: fn => { let canceled=false,unlisten; window.__TAURI__.event.listen('state-changed',event=>fn(event.payload)).then(stop=>{if(canceled)stop();else unlisten=stop;}); return ()=>{canceled=true;unlisten?.();}; }
+};
+window.addEventListener('DOMContentLoaded',async()=>{
+ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+ try{
+  const first=await window.water.getState();if(!first.runtime.smoke||location.pathname.includes('reminder'))return;
+  await sleep(1500);
+  if(!document.body.innerText.includes('今日饮水'))throw Error('主界面未加载');
+  for(const amount of [450,500]){
+   const before=await window.water.getState();const added=await window.water.add(amount);
+   if(added.records.length!==before.records.length+1||added.records.at(-1).amount!==amount)throw Error('记录数量不正确');
+   await window.water.remove(added.records.at(-1).id);
+  }
+  for(const page of ['calendar','stats','settings','account','leaderboard']){document.querySelector(`nav [data-page="${page}"]`).click();await sleep(100);if(!document.querySelector('#content').textContent.trim())throw Error('页面为空');}
+  for(let i=0;i<40;i++){if((await window.water.getState()).runtime.displayMonitor==='ready')break;await sleep(250);}
+  if((await window.water.getState()).runtime.displayMonitor!=='ready')throw Error('原生显示监听未就绪');
+  await window.water.preview('center');await sleep(1000);await window.water.closePreview();
+  await invoke('smoke_result',{ok:true,message:'WebView2 界面、IPC、450/500 ml 记录删除、日历统计设置、原生电源监听及提醒窗口创建通过'});
+ }catch(e){await invoke('smoke_result',{ok:false,message:String(e)});}
+});
+
+}

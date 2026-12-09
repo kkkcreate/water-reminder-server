@@ -1,0 +1,58 @@
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: qingyin
+      MYSQL_USER: qingyin
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请设置 MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请设置 MYSQL_ROOT_PASSWORD}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql -uqingyin -e "SELECT 1" qingyin']
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    networks: [private]
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      MYSQL_DSN: qingyin:${MYSQL_PASSWORD}@tcp(db:3306)/qingyin?parseTime=true&charset=utf8mb4
+      PUBLIC_ORIGIN: https://${DOMAIN:?请设置 DOMAIN}
+      COOKIE_SECURE: "true"
+      TRUST_PROXY: "true"
+      EMAIL_CODE_KEY: ${EMAIL_CODE_KEY:?请设置 EMAIL_CODE_KEY}
+      SMTP_HOST: ${SMTP_HOST:?请设置 SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_TLS_MODE: ${SMTP_TLS_MODE:-starttls}
+      SMTP_USERNAME: ${SMTP_USERNAME:?请设置 SMTP_USERNAME}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:?请设置 SMTP_PASSWORD}
+      SMTP_FROM: ${SMTP_FROM:?请设置 SMTP_FROM}
+    networks: [private, outbound]
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [app]
+    environment:
+      DOMAIN: ${DOMAIN:?请设置 DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [outbound]
+volumes:
+  mysql_data:
+  caddy_data:
+  caddy_config:
+networks:
+  private:
+    internal: true
+  outbound:
