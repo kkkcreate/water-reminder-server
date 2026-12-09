@@ -1,0 +1,11 @@
+# 仅供 SSH 转发测试，与基础配置和 1 GB 配置一起使用。
+services:
+  app:
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      PUBLIC_ORIGIN: http://localhost:8080
+      COOKIE_SECURE: "false"
+      TRUST_PROXY: "false"
+  caddy:
+    profiles: [https]

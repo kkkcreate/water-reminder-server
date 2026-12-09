@@ -62,6 +62,30 @@ jobs:
           done
           docker compose --env-file .env.example -p qingyin-small -f compose.yaml -f compose.test-1gb.yaml logs --tail=100
           exit 1
+      - name: Verify access without a domain
+        env:
+          DOMAIN: localhost
+        run: |
+          docker stop qingyin-test
+          docker compose --env-file .env.example -p qingyin-small -f compose.yaml -f compose.test-1gb.yaml stop caddy
+          docker compose --env-file .env.example -p qingyin-small -f compose.yaml -f compose.test-1gb.yaml -f compose.test-local.yaml up -d --no-build --wait --wait-timeout 60 db app
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/api/health; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://localhost:8080/ -o /tmp/qingyin-local.html
+          test -s /tmp/qingyin-local.html
+          status=$(curl -sS -o /tmp/qingyin-login.json -w '%{http_code}' \
+            -H 'Origin: http://localhost:8080' -H 'X-Qingyin-Request: 1' \
+            -H 'Content-Type: application/json' \
+            --data '{"email":"not-registered@example.test","password":"not-a-real-password"}' \
+            http://localhost:8080/api/auth/login)
+          test "$status" = 401
+          container=$(docker compose --env-file .env.example -p qingyin-small -f compose.yaml -f compose.test-1gb.yaml -f compose.test-local.yaml ps -q app)
+          docker inspect "$container" --format '{{json .HostConfig.PortBindings}}' > /tmp/qingyin-ports.json
+          node -e 'const p=require("/tmp/qingyin-ports.json")["8080/tcp"];if(p.length!==1||p[0].HostIp!=="127.0.0.1"||p[0].HostPort!=="8080")process.exit(1)'
       - name: Export tested image
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |

@@ -50,8 +50,6 @@ Caddy 自动申请并续期 HTTPS 证书。访问 `https://你的域名` 即可�
 
 网页支持手机和电脑查看记录、统计、日历与排行榜。系统置顶提醒、托盘、息屏/休眠处理和开机启动需要 Windows 客户端。
 
-## 本地开发
-
 首次使用 1 GB 测试套餐，请先参考下面的「1 GB 测试服务器」流程，避免直接在服务器执行构建。
 
 ## 1 GB 测试服务器
@@ -78,6 +76,34 @@ sudo docker stats --no-stream
 小内存流程必须带 `--no-build`，不用前面的 `up --build`。首次启动仍需要下载 MySQL 和 Caddy 镜像。查看日志、停止、更新时均使用相同的两个 `-f` 参数；更新先获取新版本代码和对应镜像，加载镜像后再次执行 `up -d --no-build`。域名和邮件尚未准备好时，先完成服务器环境检查即可，不要通过关闭邮箱验证来绕过注册步骤。
 
 后续升级套餐时，原服务器内存升级不需要修改业务代码。保留数据库持久化卷，按需调整或移除小内存限制；如果更换服务器，则先备份和迁移 MySQL 数据、`.env`、域名解析和证书数据。不要运行 `docker compose down -v`，该选项会删除数据库卷。
+
+## 无域名测试：通过 SSH 连接服务器
+
+此模式适合先自行验收完整功能。网页和 Windows 客户端通过本机 `http://localhost:8080` 访问，实际数据保存在云服务器 MySQL 中，公网传输由 SSH 加密。它不是供其他人直接打开公网 IP 的共享网站入口；他人独立访问需另行配置访问方式，不要分享服务器管理员凭证。
+
+1. 按 1 GB 流程将预构建镜像加载到服务器。在服务器项目目录复制 `.env.example` 为 `.env`，把 `DOMAIN` 设为 `localhost`，数据库密码和验证码密钥分别使用随机值，SMTP 部分填已开通邮箱的参数。`DOMAIN=localhost` 只是配置占位，不需要购买域名。
+2. 普通 163 邮箱可使用 `SMTP_HOST=smtp.163.com`、`SMTP_PORT=465`、`SMTP_TLS_MODE=implicit`，用户名和发信地址填写完整邮箱地址，密码填写客户端授权码。实际收发能力需在服务器上验证。
+3. 在服务器运行：
+
+```sh
+sudo docker compose -f compose.yaml -f compose.test-1gb.yaml -f compose.test-local.yaml up -d --no-build db app
+sudo docker compose -f compose.yaml -f compose.test-1gb.yaml -f compose.test-local.yaml ps
+curl --fail http://localhost:8080/api/health
+```
+
+只启动数据库和 Go 服务，不启动 Caddy、不申请 HTTPS 证书。如果此前已启动 Caddy，先使用原来的 Compose 参数执行 `stop caddy`。测试入口只绑定服务器 `127.0.0.1:8080`，不开放公网 8080 或 MySQL 3306；本模式需要能从你的电脑通过 SSH 连接服务器的 22 端口。
+
+4. 在你自己的 Windows PowerShell 中运行下列命令，替换实际登录用户名和公网 IP：
+
+```powershell
+ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L 127.0.0.1:8080:127.0.0.1:8080 登录用户名@服务器公网IP
+```
+
+保持这个终端窗口运行，没有持续输出是正常现象。浏览器打开 **http://localhost:8080**，Windows 客户端的服务器地址也填写 **http://localhost:8080**。此模式只允许这个来源地址，请勿改为 `http://127.0.0.1:8080`，否则浏览器的写入请求会因来源不匹配被拒绝。终端关闭或 SSH 断开后，本机入口停止访问，云端服务与数据仍保留。
+
+5. 依次验证邮箱注册、450/500 ml 记录、排行、退出登录、邮箱找回密码，最后验证 Windows 客户端登录和旧数据迁移。只有实际收到邮件，才能确认 SMTP 联调完成。
+
+无域名模式的后续日志、更新、停止均带三个 `-f` 参数。未来切换到域名 HTTPS 时，填写真实 `DOMAIN`，使用基础配置与 1 GB 配置运行 `up -d --no-build`，不再加载 `compose.test-local.yaml`。服务会移除本地 HTTP 端口映射、恢复安全 Cookie 并启动 Caddy；不要删除数据库卷。
 
 ## 本地开发环境
 
