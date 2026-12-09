@@ -69,9 +69,9 @@ if (!window.__TAURI__) {
     subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn);},
     async cloud(action,value={}) {
       if(action==='login'||action==='register'){
-        const {email,password,nickname='',code=''}=value;
-        const result=await request(`/auth/${action}`,'POST',{email,password,nickname,code});
-        account={user:result.user,server:location.origin};return refresh();
+        const {email,password,nickname='',code='',rememberMe=false}=value;
+        const result=await request(`/auth/${action}`,'POST',{email,password,nickname,code,...(rememberMe?{rememberMe:true}:{})});
+        account={user:result.user,server:location.origin,remembered:result.remembered};return refresh();
       }
       if(action==='send_code'){const {email,purpose}=value;return request('/auth/email-code','POST',{email,purpose});}
       if(action==='reset_password'){const {email,password,code}=value;return request('/auth/reset-password','POST',{email,password,code});}

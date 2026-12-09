@@ -161,7 +161,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "数据库不可用")
 		return
 	}
-	respond(w, 200, map[string]bool{"ok": true})
+	respond(w, 200, map[string]any{"ok": true, "rememberLoginDays": 30})
 }
 func token(r *http.Request) string {
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
@@ -185,6 +185,8 @@ func (s *Server) auth(next http.Handler) http.Handler {
 		if e != nil {
 			if !errors.Is(e, sql.ErrNoRows) {
 				log.Printf("session lookup: %v", e)
+				fail(w, 503, "登录验证暂不可用，请稍后重试")
+				return
 			}
 			fail(w, 401, "登录已失效，请重新登录")
 			return
@@ -192,7 +194,7 @@ func (s *Server) auth(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey{}, u)))
 	})
 }
-func (s *Server) issue(w http.ResponseWriter, r *http.Request, u User, expectedHash []byte) {
+func (s *Server) issue(w http.ResponseWriter, r *http.Request, u User, expectedHash []byte, remember bool) {
 	buf := make([]byte, 32)
 	if _, e := rand.Read(buf); e != nil {
 		fail(w, 500, "无法创建会话")
@@ -200,7 +202,11 @@ func (s *Server) issue(w http.ResponseWriter, r *http.Request, u User, expectedH
 	}
 	raw := hex.EncodeToString(buf)
 	hash := sha256.Sum256([]byte(raw))
-	expires := time.Now().UTC().Add(7 * 24 * time.Hour)
+	lifetime := 7 * 24 * time.Hour
+	if remember {
+		lifetime = 30 * 24 * time.Hour
+	}
+	expires := time.Now().UTC().Add(lifetime)
 	tx, e := s.DB.BeginTx(r.Context(), nil)
 	if e != nil {
 		fail(w, 500, "无法创建会话")
@@ -221,15 +227,21 @@ func (s *Server) issue(w http.ResponseWriter, r *http.Request, u User, expectedH
 		fail(w, 500, "无法创建会话")
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: "qingyin_session", Value: raw, Path: "/", HttpOnly: true, Secure: s.Cfg.Secure, SameSite: http.SameSiteStrictMode, Expires: expires, MaxAge: 7 * 86400})
-	respond(w, 200, map[string]any{"user": u, "token": raw, "expiresAt": expires})
+	cookie := &http.Cookie{Name: "qingyin_session", Value: raw, Path: "/", HttpOnly: true, Secure: s.Cfg.Secure, SameSite: http.SameSiteStrictMode}
+	if remember {
+		cookie.Expires = expires
+		cookie.MaxAge = int(lifetime.Seconds())
+	}
+	http.SetCookie(w, cookie)
+	respond(w, 200, map[string]any{"user": u, "token": raw, "expiresAt": expires, "remembered": remember})
 }
 
 type credentials struct {
-	Code     string `json:"code"`
-	Email    string `json:"email"`
-	Password string `json:"password"`
-	Nickname string `json:"nickname"`
+	Code       string `json:"code"`
+	Email      string `json:"email"`
+	Password   string `json:"password"`
+	Nickname   string `json:"nickname"`
+	RememberMe bool   `json:"rememberMe"`
 }
 
 func (s *Server) register(w http.ResponseWriter, r *http.Request) {
@@ -284,7 +296,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "注册失败")
 		return
 	}
-	s.issue(w, r, User{uint64(id), v.Email, v.Nickname}, hash)
+	s.issue(w, r, User{uint64(id), v.Email, v.Nickname}, hash, v.RememberMe)
 }
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if s.limited(r) {
@@ -306,7 +318,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, "邮箱或密码不正确")
 		return
 	}
-	s.issue(w, r, u, hash)
+	s.issue(w, r, u, hash, v.RememberMe)
 }
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	h := sha256.Sum256([]byte(token(r)))

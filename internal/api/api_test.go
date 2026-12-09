@@ -121,7 +121,7 @@ func TestMultiuserIntegration(t *testing.T) {
 	call("POST", "/api/auth/email-code", "", map[string]string{"email": "first@example.test", "purpose": "register"}, 429)
 	call("POST", "/api/auth/register", "", credentials("first@example.test", "correct-password-123", mail.code("first@example.test", "register")), 400)
 	call("POST", "/api/auth/login", "", credentials("first@example.test", "incorrect-password", ""), 401)
-	login := call("POST", "/api/auth/login", "", credentials("first@example.test", "correct-password-123", ""), 200)
+	login := call("POST", "/api/auth/login", "", map[string]any{"email": "first@example.test", "password": "correct-password-123", "rememberMe": true}, 200)
 	var secondSession struct{ Token string }
 	json.Unmarshal(login, &secondSession)
 	d := state(a)
@@ -247,6 +247,9 @@ func TestCookieAndRateLimit(t *testing.T) {
 	cookies := w.Result().Cookies()
 	if len(cookies) != 1 || !cookies[0].HttpOnly || !cookies[0].Secure || cookies[0].SameSite != http.SameSiteStrictMode {
 		t.Fatal("Cookie 安全属性缺失")
+	}
+	if cookies[0].MaxAge != 0 || !cookies[0].Expires.IsZero() {
+		t.Fatal("未选择免登录时应使用浏览器会话 Cookie")
 	}
 	server := httptest.NewServer(h)
 	defer server.Close()

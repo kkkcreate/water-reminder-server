@@ -26,6 +26,8 @@ window.addEventListener('DOMContentLoaded',async()=>{
    document.querySelector(`[data-auth-mode="${mode}"]`).click();await sleep(100);
    const form=document.querySelector('#auth-form');
    if(!form?.elements.email||form.elements.server)throw Error('账户表单未使用内置服务器配置');
+   if(mode==='login'&&!form.elements.rememberMe?.checked)throw Error('30 天免登录未默认勾选');
+   if(mode!=='login'&&form.elements.rememberMe)throw Error('免登录选项出现在非登录表单');
   }
   for(let i=0;i<40;i++){if((await window.water.getState()).runtime.displayMonitor==='ready')break;await sleep(250);}
   if((await window.water.getState()).runtime.displayMonitor!=='ready')throw Error('原生显示监听未就绪');

@@ -89,4 +89,4 @@ window.water.subscribe(next=>{
   const changed=state && (JSON.stringify(next.records)!==JSON.stringify(state.records)||JSON.stringify(next.settings)!==JSON.stringify(state.settings)||JSON.stringify(next.account)!==JSON.stringify(state.account)||lastDay!==key());
   state=next;lastDay=key();if(changed&&page!=='settings')render();else if($('reminder-status'))$('reminder-status').textContent=reminderText();
 });
-run(async()=>{state=await window.water.getState();if(!window.water.desktop&&!state.account)page='account';render();});
+run(async()=>{state=await window.water.getState();if((!window.water.desktop&&!state.account)||state.runtime.authNotice)page='account';render();});
