@@ -251,7 +251,8 @@ func TestCookieAndRateLimit(t *testing.T) {
 	server := httptest.NewServer(h)
 	defer server.Close()
 	for i := 0; i < 31; i++ {
-		req, _ := http.NewRequest("POST", server.URL+"/api/auth/login", strings.NewReader(`{"email":"none@example.test","password":"wrong-password"}`))
+		// 使用格式错误的请求验证入口限流，避免竞态检测下密码计算跨过一分钟窗口。
+		req, _ := http.NewRequest("POST", server.URL+"/api/auth/login", strings.NewReader(`{`))
 		req.Header.Set("X-Qingyin-Request", "1")
 		res, e := http.DefaultClient.Do(req)
 		if e != nil {
@@ -259,6 +260,9 @@ func TestCookieAndRateLimit(t *testing.T) {
 		}
 		io.Copy(io.Discard, res.Body)
 		res.Body.Close()
+		if i < 30 && res.StatusCode != 400 {
+			t.Fatal("限流窗口内的请求未正常进入格式验证")
+		}
 		if i == 30 && res.StatusCode != 429 {
 			t.Fatal("登录限流未生效")
 		}
