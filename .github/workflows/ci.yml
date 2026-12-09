@@ -116,6 +116,37 @@ jobs:
           const servers = Object.values(config.apps.http.servers);
           assert.ok(servers.some(s => s.tls_connection_policies?.some(p => p.default_sni === '192.0.2.1')));
           JS
+      - name: Validate domain HTTPS and existing client access
+        env:
+          DOMAIN: water.example.test
+          PUBLIC_IP: 192.0.2.1
+        run: |
+          docker compose --env-file .env.example -p qingyin-domain -f compose.yaml -f compose.test-1gb.yaml -f compose.domain.yaml config --format json > /tmp/qingyin-domain-compose.json
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const {services} = require('/tmp/qingyin-domain-compose.json');
+          assert.equal(services.app.environment.PUBLIC_ORIGIN, 'https://water.example.test');
+          assert.equal(services.app.environment.COOKIE_SECURE, 'true');
+          assert.equal(services.caddy.environment.PUBLIC_IP, '192.0.2.1');
+          assert.equal((services.app.ports || []).length, 0);
+          const mounts = services.caddy.volumes.filter(v => v.target === '/etc/caddy/Caddyfile');
+          assert.equal(mounts.length, 1);
+          assert.ok(mounts[0].source.endsWith('/deploy/Caddyfile.domain'));
+          JS
+          docker compose --env-file .env.example -p qingyin-domain -f compose.yaml -f compose.test-1gb.yaml -f compose.domain.yaml run --rm --no-deps caddy caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile --validate > /tmp/qingyin-domain-caddy.json
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const config = require('/tmp/qingyin-domain-caddy.json');
+          const policies = config.apps.tls.automation.policies;
+          const domain = policies.find(p => p.subjects.includes('water.example.test'));
+          const ip = policies.find(p => p.subjects.includes('192.0.2.1'));
+          assert.equal(domain.issuers[0].module, 'acme');
+          assert.equal(domain.issuers[0].challenges.tlsalpn.disabled, true);
+          assert.equal(ip.issuers[0].profile, 'shortlived');
+          const routes = JSON.stringify(config.apps.http.servers);
+          assert.ok(routes.includes('/api/*'));
+          assert.ok(routes.includes('https://water.example.test{http.request.uri}'));
+          JS
       - name: Export tested image
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |

@@ -128,6 +128,28 @@ sudo docker compose -f compose.yaml -f compose.test-1gb.yaml -f compose.public-i
 
 以后查看日志、更新服务均使用本节的三个 `-f` 参数。切换公网入口无需运行 `down`，不要执行 `down -v`。如果需暂时恢复 SSH 测试，把 `DOMAIN` 改回 `localhost`，用公网配置执行 `stop caddy` 后，再按上一节启动 `db app`。
 
+## 添加域名并保留 IP 客户端接口
+
+域名解析不等于源站已经配置证书。若 Cloudflare 显示 525，需要检查源站 TLS；原来的 IP 证书不覆盖新域名。使用 `compose.domain.yaml` 可让域名和 IP 各自申请正确证书，旧客户端的 IP API 保持可用，访问 IP 网页时跳转域名。数据库、账号及 SMTP 配置保持原样。
+
+1. 让域名管理者确认域名 A 记录指向服务器公网 IP。首次签发时建议只把该条记录改为「仅 DNS / DNS only」（灰色云朵），避免 Cloudflare 的跳转规则或回源 TLS 干扰 HTTP 验证；检查不存在指向其他服务器的 AAAA 记录。
+2. 在服务器项目目录备份 `.env`，更新代码，设置 `DOMAIN=qingyin.antfe.com` 与 `PUBLIC_IP=8.208.8.35`（按实际地址替换）。此模式仍需开放 TCP 80/443。
+3. 使用基础配置、1 GB 配置和域名配置启动，不同时加载本地 HTTP 或公网 IP 专用配置：
+
+```sh
+sudo docker compose -f compose.yaml -f compose.test-1gb.yaml -f compose.domain.yaml pull caddy
+sudo docker compose -f compose.yaml -f compose.test-1gb.yaml -f compose.domain.yaml config --quiet
+sudo docker compose -f compose.yaml -f compose.test-1gb.yaml -f compose.domain.yaml run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+sudo docker compose -f compose.yaml -f compose.test-1gb.yaml -f compose.domain.yaml up -d --no-build
+sudo docker compose -f compose.yaml -f compose.test-1gb.yaml -f compose.domain.yaml logs --tail=60 caddy
+curl --fail https://qingyin.antfe.com/api/health
+curl --fail https://8.208.8.35/api/health
+```
+
+首次申请需要等待公网验证完成。CI 验证配置合并、两类证书配置和 IP 接口保留；真实签发需在服务器确认。如果重新开启 Cloudflare 代理，SSL/TLS 模式使用 Full (strict)，保持域名的 HTTP 证书验证路径可访问。无需购买证书，也不要关闭客户端证书校验或改用 Flexible 绕过错误。Caddy 会持续管理证书续期。
+
+已安装的客户端仍可连接原 IP；等域名验收通过，再按客户端仓库说明将打包地址改为域名。以后迁移服务器时，使用固定域名的客户端无需重新填写 IP。网页登录来源切换后需重新登录，原账号和记录保留。
+
 ## 3.1.0 免登录功能升级
 
 需要更新 Go 镜像后再使用新版客户端的 30 天免登录。仅执行 `git pull` 不会更新运行中的镜像。按 1 GB 流程下载本次成功 Actions 的 `qingyin-server-linux-amd64` 构件，上传镜像及校验文件，备份数据库和 `.env` 后加载镜像，再用当前部署方式的 Compose 参数执行 `up -d --no-build`。不需要修改数据库表结构，不删除数据库卷。

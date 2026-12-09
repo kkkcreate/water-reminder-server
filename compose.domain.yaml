@@ -1,0 +1,8 @@
+# 域名网页入口，同时保留公网 IP API 供已安装的客户端使用。
+services:
+  caddy:
+    image: caddy:2.11.9-alpine
+    environment:
+      PUBLIC_IP: ${PUBLIC_IP:?请设置原服务器公网 IP}
+    volumes:
+      - ./deploy/Caddyfile.domain:/etc/caddy/Caddyfile:ro
