@@ -52,6 +52,35 @@ Caddy 自动申请并续期 HTTPS 证书。访问 `https://你的域名` 即可�
 
 ## 本地开发
 
+首次使用 1 GB 测试套餐，请先参考下面的「1 GB 测试服务器」流程，避免直接在服务器执行构建。
+
+## 1 GB 测试服务器
+
+用于先跑通十来个人的注册、记录、排行和邮件流程。使用 Ubuntu 系统镜像，部署时建议保留 1–2 GB 的磁盘交换空间；交换空间只用于缓冲短时内存压力，不增加实际内存。首次连接服务器后先运行 `free -h`、`swapon --show`，根据现有交换空间情况设置，避免重复创建。
+
+`compose.test-1gb.yaml` 限制 MySQL、Go 和 Caddy 的容器内存上限分别为 512 / 192 / 96 MiB；降低 MySQL 的连接数、缓存和临时表内存，关闭 Performance Schema 诊断采集。Go 设置软内存目标。三个容器的上限合计 800 MiB，主机和 Docker 仍需要额外内存；这是测试配置，实际资源占用需要在购买的机器上验收。CI 验证受限容器能初始化数据库、启动服务和响应 HTTPS，但 CI 主机本身不是 1 GB 云实例。
+
+应用镜像由 GitHub Actions 构建。服务器只下载和运行镜像，不安装 Go，也不在 1 GB 机器上编译：
+
+1. 在 GitHub 后端仓库打开 Actions，选择对应代码提交且成功的 **Go and MySQL** 运行。
+2. 在运行页面底部下载 **qingyin-server-linux-amd64** 构件并解压，获得镜像压缩包和 SHA-256 校验文件。下载构件需要登录 GitHub，构件保存 30 天。镜像仅用于 x86_64 / amd64 Linux 服务器。
+3. 将这两个文件上传至服务器项目目录。服务器上的代码应与该次 Actions 提交一致，避免配置与镜像版本不同。
+4. 按前面的部署说明填写 `.env`，完成域名解析和 SMTP 配置，再运行：
+
+```sh
+sha256sum -c qingyin-server-image.tar.gz.sha256
+sudo docker load -i qingyin-server-image.tar.gz
+sudo docker compose -f compose.yaml -f compose.test-1gb.yaml up -d --no-build
+sudo docker compose -f compose.yaml -f compose.test-1gb.yaml ps
+sudo docker stats --no-stream
+```
+
+小内存流程必须带 `--no-build`，不用前面的 `up --build`。首次启动仍需要下载 MySQL 和 Caddy 镜像。查看日志、停止、更新时均使用相同的两个 `-f` 参数；更新先获取新版本代码和对应镜像，加载镜像后再次执行 `up -d --no-build`。域名和邮件尚未准备好时，先完成服务器环境检查即可，不要通过关闭邮箱验证来绕过注册步骤。
+
+后续升级套餐时，原服务器内存升级不需要修改业务代码。保留数据库持久化卷，按需调整或移除小内存限制；如果更换服务器，则先备份和迁移 MySQL 数据、`.env`、域名解析和证书数据。不要运行 `docker compose down -v`，该选项会删除数据库卷。
+
+## 本地开发环境
+
 要求 Go 1.26+、MySQL 8.4。创建独立的 `qingyin` 数据库和具备该库建表/读写权限的数据库用户，然后设置：
 
 ```sh

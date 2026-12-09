@@ -45,3 +45,33 @@ jobs:
           done
           docker logs qingyin-test
           exit 1
+      - name: Verify small-memory deployment
+        env:
+          DOMAIN: localhost
+        run: |
+          docker compose --env-file .env.example -p qingyin-small -f compose.yaml -f compose.test-1gb.yaml config --quiet
+          docker compose --env-file .env.example -p qingyin-small -f compose.yaml -f compose.test-1gb.yaml up -d --no-build --wait --wait-timeout 180
+          for attempt in $(seq 1 30); do
+            if curl -kfsS https://localhost/api/health; then
+              curl -kfsS https://localhost/ -o /tmp/qingyin-small.html
+              test -s /tmp/qingyin-small.html
+              docker stats --no-stream
+              exit 0
+            fi
+            sleep 1
+          done
+          docker compose --env-file .env.example -p qingyin-small -f compose.yaml -f compose.test-1gb.yaml logs --tail=100
+          exit 1
+      - name: Export tested image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          docker save qingyin-server:test | gzip > qingyin-server-image.tar.gz
+          sha256sum qingyin-server-image.tar.gz > qingyin-server-image.tar.gz.sha256
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: qingyin-server-linux-amd64
+          path: |
+            qingyin-server-image.tar.gz
+            qingyin-server-image.tar.gz.sha256
+          retention-days: 30

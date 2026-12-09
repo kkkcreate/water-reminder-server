@@ -1,0 +1,27 @@
+# 与 compose.yaml 一起使用，测试服务器只加载预构建镜像，不执行编译。
+services:
+  db:
+    command:
+      - --innodb-buffer-pool-size=128M
+      - --innodb-log-buffer-size=8M
+      - --max-connections=30
+      - --table-open-cache=128
+      - --table-definition-cache=512
+      - --thread-cache-size=8
+      - --tmp-table-size=16M
+      - --max-heap-table-size=16M
+      - --temptable-max-ram=16M
+      - --performance-schema=OFF
+    mem_limit: 512m
+    memswap_limit: 768m
+  app:
+    image: qingyin-server:test
+    pull_policy: never
+    environment:
+      GOMEMLIMIT: 96MiB
+      GOGC: "75"
+    mem_limit: 192m
+    memswap_limit: 256m
+  caddy:
+    mem_limit: 96m
+    memswap_limit: 128m
