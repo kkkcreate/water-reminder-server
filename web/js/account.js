@@ -35,7 +35,7 @@ function bindCloudPage() {
   if($('account-export'))$('account-export').onclick=()=>run(async()=>{if(await window.water.export())toast('备份已导出');});
   if($('migrate-local'))$('migrate-local').onclick=()=>{
     const dialog=document.createElement('dialog');
-    dialog.innerHTML=`<h2>确认迁移本机记录</h2><p>将 ${state.localRecords} 条记录合并到「${esc(state.account.user.nickname)}」。</p><p>本机原文件会保留，重复记录会自动跳过。</p><div class="inline"><button class="secondary" data-cancel>取消</button><button class="primary" data-confirm>开始迁移</button></div><p role="alert"></p>`;
+    dialog.innerHTML=`<h2>确认迁移本机记录</h2><p>将 ${state.localRecords} 条记录合并到「${esc(state.account.user.nickname)}」。</p><p>本机原文件会保留，重复记录会自动跳过。</p><div class="dialog-actions"><button type="button" class="secondary" data-cancel>取消</button><button type="button" class="primary" data-confirm>开始迁移</button></div><p class="dialog-error" role="alert"></p>`;
     document.body.append(dialog);dialog.onclose=()=>dialog.remove();dialog.querySelector('[data-cancel]').onclick=()=>dialog.close();
     dialog.querySelector('[data-confirm]').onclick=async e=>{
       e.target.disabled=true;
