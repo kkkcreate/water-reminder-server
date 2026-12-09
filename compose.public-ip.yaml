@@ -1,0 +1,7 @@
+# 公网 IP 的 HTTPS 入口，与基础配置和可选的 1 GB 配置一起使用。
+# 不要同时加载 compose.test-local.yaml。
+services:
+  caddy:
+    image: caddy:2.11.9-alpine
+    volumes:
+      - ./deploy/Caddyfile.public-ip:/etc/caddy/Caddyfile:ro

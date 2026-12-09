@@ -1,0 +1,18 @@
+{
+	# 浏览器通过 IP 连接时通常不发送 SNI，使用配置的公网 IP 选择证书。
+	default_sni {$DOMAIN}
+}
+
+https://{$DOMAIN} {
+	tls {
+		issuer acme {
+			dir https://acme-v02.api.letsencrypt.org/directory
+			profile shortlived
+		}
+	}
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy app:8080 {
+		header_up X-Qingyin-Client-IP {remote_host}
+	}
+}

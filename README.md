@@ -105,6 +105,29 @@ ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L 127.0.0.1:8080:1
 
 无域名模式的后续日志、更新、停止均带三个 `-f` 参数。未来切换到域名 HTTPS 时，填写真实 `DOMAIN`，使用基础配置与 1 GB 配置运行 `up -d --no-build`，不再加载 `compose.test-local.yaml`。服务会移除本地 HTTP 端口映射、恢复安全 Cookie 并启动 Caddy；不要删除数据库卷。
 
+## 公网 IP 的 HTTPS：无需购买域名
+
+使用固定公网 IPv4、入站 TCP 80/443，以及 `compose.public-ip.yaml`，可让其他人直接访问 `https://公网IP`。本模式使用 Caddy 2.11.9 与 Let's Encrypt 的 `shortlived` 证书配置，不使用自签名证书。证书有效期较短，由持续运行的 Caddy 自动续期；保留 `caddy_data` 卷和 80/443 访问规则。官方说明：[IP 证书](https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability)、[Caddy ACME 配置](https://caddyserver.com/docs/caddyfile/directives/tls#issuers)。
+
+已通过 SSH 模式注册的用户可以继续使用原账户，数据库卷不变。本次新增的是部署配置，兼容 `9330dd8` 及 `d24713f` 已构建的应用镜像，无需重新上传应用镜像。
+
+1. 在服务器项目目录执行 `git pull --ff-only`。在私密目录备份 `.env` 和数据库；只将 `.env` 中的 `DOMAIN` 改成实际公网 IPv4（例如 `8.208.8.35`），不加协议或端口，保留数据库密码、邮件参数及验证码密钥。
+2. 使用以下三个配置文件运行。不要同时加载 `compose.test-local.yaml`，否则仍会保留本地测试的来源及 Cookie 配置。
+
+```sh
+sudo docker compose -f compose.yaml -f compose.test-1gb.yaml -f compose.public-ip.yaml pull caddy
+sudo docker compose -f compose.yaml -f compose.test-1gb.yaml -f compose.public-ip.yaml config --quiet
+sudo docker compose -f compose.yaml -f compose.test-1gb.yaml -f compose.public-ip.yaml run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+sudo docker compose -f compose.yaml -f compose.test-1gb.yaml -f compose.public-ip.yaml up -d --no-build
+sudo docker compose -f compose.yaml -f compose.test-1gb.yaml -f compose.public-ip.yaml ps
+sudo docker compose -f compose.yaml -f compose.test-1gb.yaml -f compose.public-ip.yaml logs --tail=60 caddy
+```
+
+3. 等待证书申请成功，使用 `curl --fail https://公网IP/api/health` 验证，预期返回 `{"ok":true}`。不要添加 `-k` 绕过证书校验。CI 检查 Compose 合并、来源地址、安全 Cookie、端口隔离及 Caddy 证书配置；真实证书签发和公网连通性必须在服务器验收。
+4. 浏览器访问 `https://公网IP` 并重新登录，Windows 客户端填写同一个地址。原来的 `http://localhost:8080` 入口会停止工作，可以关闭本机 SSH 隧道。用手机移动网络再次打开 HTTPS 地址，确认访问不依赖本机或 SSH。
+
+以后查看日志、更新服务均使用本节的三个 `-f` 参数。切换公网入口无需运行 `down`，不要执行 `down -v`。如果需暂时恢复 SSH 测试，把 `DOMAIN` 改回 `localhost`，用公网配置执行 `stop caddy` 后，再按上一节启动 `db app`。
+
 ## 本地开发环境
 
 要求 Go 1.26+、MySQL 8.4。创建独立的 `qingyin` 数据库和具备该库建表/读写权限的数据库用户，然后设置：
