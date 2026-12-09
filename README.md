@@ -46,7 +46,7 @@ docker compose logs --tail=100 app caddy
 curl https://你的域名/api/health
 ```
 
-Caddy 自动申请并续期 HTTPS 证书。访问 `https://你的域名` 即可使用网页；Windows 客户端在「账户与同步」填写同一个地址。首次上线请实际收取注册、找回密码两种邮件，检查垃圾邮箱和发信额度。未配置邮件服务时 API 返回 503，不会跳过邮箱验证。
+Caddy 自动申请并续期 HTTPS 证书。访问 `https://你的域名` 即可使用网页；Windows 3.0.1 客户端在打包配置或本机覆盖配置中设置同一个地址，登录页无需填写地址，详见客户端仓库的「客户端服务器配置」。首次上线请实际收取注册、找回密码两种邮件，检查垃圾邮箱和发信额度。未配置邮件服务时 API 返回 503，不会跳过邮箱验证。
 
 网页支持手机和电脑查看记录、统计、日历与排行榜。系统置顶提醒、托盘、息屏/休眠处理和开机启动需要 Windows 客户端。
 
@@ -99,7 +99,7 @@ curl --fail http://localhost:8080/api/health
 ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L 127.0.0.1:8080:127.0.0.1:8080 登录用户名@服务器公网IP
 ```
 
-保持这个终端窗口运行，没有持续输出是正常现象。浏览器打开 **http://localhost:8080**，Windows 客户端的服务器地址也填写 **http://localhost:8080**。此模式只允许这个来源地址，请勿改为 `http://127.0.0.1:8080`，否则浏览器的写入请求会因来源不匹配被拒绝。终端关闭或 SSH 断开后，本机入口停止访问，云端服务与数据仍保留。
+保持这个终端窗口运行，没有持续输出是正常现象。浏览器打开 **http://localhost:8080**，Windows 3.0.1 客户端需要在 `%APPDATA%\water-reminder\client-config.json` 中设置 `{"serverUrl":"http://localhost:8080"}` 并重新登录；默认安装包连接公网服务。此模式只允许这个来源地址，请勿改为 `http://127.0.0.1:8080`，否则浏览器的写入请求会因来源不匹配被拒绝。终端关闭或 SSH 断开后，本机入口停止访问，云端服务与数据仍保留。
 
 5. 依次验证邮箱注册、450/500 ml 记录、排行、退出登录、邮箱找回密码，最后验证 Windows 客户端登录和旧数据迁移。只有实际收到邮件，才能确认 SMTP 联调完成。
 
@@ -124,7 +124,7 @@ sudo docker compose -f compose.yaml -f compose.test-1gb.yaml -f compose.public-i
 ```
 
 3. 等待证书申请成功，使用 `curl --fail https://公网IP/api/health` 验证，预期返回 `{"ok":true}`。不要添加 `-k` 绕过证书校验。CI 检查 Compose 合并、来源地址、安全 Cookie、端口隔离及 Caddy 证书配置；真实证书签发和公网连通性必须在服务器验收。
-4. 浏览器访问 `https://公网IP` 并重新登录，Windows 客户端填写同一个地址。原来的 `http://localhost:8080` 入口会停止工作，可以关闭本机 SSH 隧道。用手机移动网络再次打开 HTTPS 地址，确认访问不依赖本机或 SSH。
+4. 浏览器访问 `https://公网IP` 并重新登录，Windows 3.0.1 客户端通过打包配置或本机覆盖配置使用同一个地址，登录页无需填写地址。原来的 `http://localhost:8080` 入口会停止工作，可以关闭本机 SSH 隧道。用手机移动网络再次打开 HTTPS 地址，确认访问不依赖本机或 SSH。
 
 以后查看日志、更新服务均使用本节的三个 `-f` 参数。切换公网入口无需运行 `down`，不要执行 `down -v`。如果需暂时恢复 SSH 测试，把 `DOMAIN` 改回 `localhost`，用公网配置执行 `stop caddy` 后，再按上一节启动 `db app`。
 

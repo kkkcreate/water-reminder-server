@@ -21,6 +21,12 @@ window.addEventListener('DOMContentLoaded',async()=>{
    await window.water.remove(added.records.at(-1).id);
   }
   for(const page of ['calendar','stats','settings','account','leaderboard']){document.querySelector(`nav [data-page="${page}"]`).click();await sleep(100);if(!document.querySelector('#content').textContent.trim())throw Error('页面为空');}
+  document.querySelector('nav [data-page="account"]').click();
+  for(const mode of ['login','register','reset_password']){
+   document.querySelector(`[data-auth-mode="${mode}"]`).click();await sleep(100);
+   const form=document.querySelector('#auth-form');
+   if(!form?.elements.email||form.elements.server)throw Error('账户表单未使用内置服务器配置');
+  }
   for(let i=0;i<40;i++){if((await window.water.getState()).runtime.displayMonitor==='ready')break;await sleep(250);}
   if((await window.water.getState()).runtime.displayMonitor!=='ready')throw Error('原生显示监听未就绪');
   await window.water.preview('center');await sleep(1000);await window.water.closePreview();

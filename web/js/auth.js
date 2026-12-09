@@ -1,17 +1,17 @@
 function authPage() {
   const registering=authMode==='register',resetting=authMode==='reset_password';
-  return `<section class="card account-card"><h2>${resetting?'通过邮箱找回密码':'让每一杯水，在不同设备间同步'}</h2><p>${window.water.desktop?'当前使用本地模式，原来的记录仍保存在此设备。':'注册或登录后，即可记录饮水、查看日历与排行榜。'}</p><div class="tabs auth-tabs">${[['login','登录'],['register','注册'],['reset_password','忘记密码']].map(([k,n])=>`<button data-auth-mode="${k}" class="${authMode===k?'active':''}">${n}</button>`).join('')}</div><form id="auth-form" class="account-form">${window.water.desktop?`<label>服务器地址<input name="server" type="url" value="${esc(localStorage.getItem('qingyin-server')||'')}" placeholder="https://water.example.com" required></label>`:''}<label>邮箱<input name="email" type="email" autocomplete="username" maxlength="254" required></label>${authMode!=='login'?'<label>邮箱验证码<div class="inline"><input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="6 位验证码" required><button class="secondary" type="button" id="send-email-code">发送验证码</button></div></label>':''}<label>${resetting?'新密码':'密码'}<input name="password" type="password" autocomplete="${authMode==='login'?'current-password':'new-password'}" minlength="12" maxlength="72" placeholder="至少 12 个字符，最多 72 字节" required></label>${authMode!=='login'?'<label>确认密码<input name="confirmPassword" type="password" autocomplete="new-password" minlength="12" maxlength="72" required></label>':''}${registering?'<label>昵称<input name="nickname" maxlength="40" autocomplete="nickname" placeholder="排行榜展示的名字" required></label>':''}<button type="submit" class="primary">${registering?'验证邮箱并注册':resetting?'重设密码':'登录'}</button><p class="muted">${resetting?'密码重设成功后，所有设备上的原登录会话都会失效。':'云端记录会参与排行榜，仅展示昵称和饮水量。请按自身需要饮水，不必为了排名增加饮水。'}</p><p id="auth-error" role="status"></p></form></section>`;
+  return `<section class="card account-card"><h2>${resetting?'通过邮箱找回密码':'让每一杯水，在不同设备间同步'}</h2><p>${window.water.desktop?'当前使用本地模式，原来的记录仍保存在此设备。':'注册或登录后，即可记录饮水、查看日历与排行榜。'}</p><div class="tabs auth-tabs">${[['login','登录'],['register','注册'],['reset_password','忘记密码']].map(([k,n])=>`<button data-auth-mode="${k}" class="${authMode===k?'active':''}">${n}</button>`).join('')}</div><form id="auth-form" class="account-form"><label>邮箱<input name="email" type="email" autocomplete="username" maxlength="254" required></label>${authMode!=='login'?'<label>邮箱验证码<div class="inline"><input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="6 位验证码" required><button class="secondary" type="button" id="send-email-code">发送验证码</button></div></label>':''}<label>${resetting?'新密码':'密码'}<input name="password" type="password" autocomplete="${authMode==='login'?'current-password':'new-password'}" minlength="12" maxlength="72" placeholder="至少 12 个字符，最多 72 字节" required></label>${authMode!=='login'?'<label>确认密码<input name="confirmPassword" type="password" autocomplete="new-password" minlength="12" maxlength="72" required></label>':''}${registering?'<label>昵称<input name="nickname" maxlength="40" autocomplete="nickname" placeholder="排行榜展示的名字" required></label>':''}<button type="submit" class="primary">${registering?'验证邮箱并注册':resetting?'重设密码':'登录'}</button><p class="muted">${resetting?'密码重设成功后，所有设备上的原登录会话都会失效。':'云端记录会参与排行榜，仅展示昵称和饮水量。请按自身需要饮水，不必为了排名增加饮水。'}</p><p id="auth-error" role="status"></p></form></section>`;
 }
 function bindAuth() {
   document.querySelectorAll('[data-auth-mode]').forEach(b=>b.onclick=()=>{authMode=b.dataset.authMode;render();});
   const form=$('auth-form');if(!form)return;
   if($('send-email-code'))$('send-email-code').onclick=async e=>{
     const button=e.currentTarget;
-    for(const name of ['server','email']){const input=form.elements[name];if(input&&!input.reportValidity())return;}
+    for(const name of ['email']){const input=form.elements[name];if(input&&!input.reportValidity())return;}
     const value=Object.fromEntries(new FormData(form));value.purpose=authMode==='register'?'register':'reset';
     button.disabled=true;$('auth-error').textContent='正在发送验证码…';
     try{
-      const result=await window.water.cloud('send_code',value);if(value.server)localStorage.setItem('qingyin-server',value.server);
+      const result=await window.water.cloud('send_code',value);
       $('auth-error').textContent=result.message;let remaining=60;button.textContent=`${remaining} 秒后重发`;
       const timer=setInterval(()=>{if(!button.isConnected){clearInterval(timer);return;}remaining--;button.textContent=remaining?`${remaining} 秒后重发`:'发送验证码';if(!remaining){button.disabled=false;clearInterval(timer);}},1000);
     }catch(error){if($('auth-error'))$('auth-error').textContent=error.message||String(error);button.disabled=false;}
@@ -22,7 +22,7 @@ function bindAuth() {
     if(action!=='login'&&value.password!==value.confirmPassword){$('auth-error').textContent='两次输入的密码不一致';return;}
     form.querySelector('[type=submit]').disabled=true;$('auth-error').textContent='正在处理…';
     try{
-      const result=await window.water.cloud(action,value);if(value.server)localStorage.setItem('qingyin-server',value.server);
+      const result=await window.water.cloud(action,value);
       if(action==='reset_password'){authMode='login';render();$('auth-error').textContent=result.message;}
       else{state=result;render();toast('邮箱已绑定，已登录云端账户');}
     }catch(error){if($('auth-error'))$('auth-error').textContent=error.message||String(error);}
