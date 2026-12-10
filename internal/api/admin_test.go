@@ -40,7 +40,16 @@ func TestAdministratorIntegration(t *testing.T) {
 		id, _ := res.LastInsertId()
 		return uint64(id)
 	}
-	ownerID := create(owner)
+	var ownerID uint64
+	if e = db.QueryRow("SELECT id FROM users WHERE email=?", owner).Scan(&ownerID); e != nil {
+		t.Fatal("应自动创建未注册的管理员", e)
+	}
+	if _, e = db.Exec("UPDATE users SET password_hash=? WHERE id=?", hash, ownerID); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = database.BootstrapAdministrator(context.Background(), db, "changed@example.test"); e != nil {
+		t.Fatal(e)
+	}
 	targetID := create("member@example.test")
 	count := 0
 	call := func(method, path, token string, body any, status int) []byte {
