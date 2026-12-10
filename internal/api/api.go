@@ -311,6 +311,10 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v.Email = strings.ToLower(strings.TrimSpace(v.Email))
+	if s.administratorEmail(v.Email) {
+		fail(w, 403, "管理员账户由服务器初始化，不开放注册")
+		return
+	}
 	v.Nickname = strings.TrimSpace(v.Nickname)
 	v.Username = strings.ToLower(strings.TrimSpace(v.Username))
 	if v.Username != "" {
@@ -472,11 +476,12 @@ func (s *Server) leaderboard(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	var total int
-	if e = tx.QueryRowContext(r.Context(), "SELECT COUNT(*) FROM users").Scan(&total); e != nil {
+	const publicUsers = "NOT EXISTS(SELECT 1 FROM administrator_account a WHERE a.user_id=u.id) AND (u.email IS NULL OR u.email<>?) AND NOT EXISTS(SELECT 1 FROM administrator a WHERE a.email=u.email)"
+	if e = tx.QueryRowContext(r.Context(), "SELECT COUNT(*) FROM users u WHERE "+publicUsers, s.Cfg.AdminEmail).Scan(&total); e != nil {
 		fail(w, 500, "排行榜读取失败")
 		return
 	}
-	rows, e := tx.QueryContext(r.Context(), "SELECT RANK() OVER(ORDER BY total DESC),id,nickname,total,COALESCE(a.image,'') FROM (SELECT u.id,u.nickname,COALESCE(SUM(r.amount),0) total FROM users u LEFT JOIN records r ON r.user_id=u.id AND r.day>=? AND r.day<? GROUP BY u.id,u.nickname) scores LEFT JOIN user_avatars a ON a.user_id=scores.id ORDER BY total DESC,id LIMIT ? OFFSET ?", from, to, size, (page-1)*size)
+	rows, e := tx.QueryContext(r.Context(), "SELECT RANK() OVER(ORDER BY total DESC),id,nickname,total,COALESCE(a.image,'') FROM (SELECT u.id,u.nickname,COALESCE(SUM(r.amount),0) total FROM users u LEFT JOIN records r ON r.user_id=u.id AND r.day>=? AND r.day<? WHERE "+publicUsers+" GROUP BY u.id,u.nickname) scores LEFT JOIN user_avatars a ON a.user_id=scores.id ORDER BY total DESC,id LIMIT ? OFFSET ?", from, to, s.Cfg.AdminEmail, size, (page-1)*size)
 	if e != nil {
 		fail(w, 500, "排行榜读取失败")
 		return

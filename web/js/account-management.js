@@ -1,5 +1,5 @@
 function emailConnection(user){
- return `<div class="connection-row"><span class="connection-icon" aria-hidden="true">@</span><div class="connection-identity"><strong>邮箱</strong><span>${user.email?esc(user.email):'未绑定'}</span></div><div class="connection-actions"><button class="secondary" id="edit-email">${user.email?'更换':'绑定'}</button>${user.email?'<button class="text-button" id="unlink-email">解绑</button>':''}</div></div>`;
+ return `<div class="connection-row"><span class="connection-icon" aria-hidden="true">@</span><div class="connection-identity"><strong>邮箱</strong><span>${user.email?esc(user.email):'未绑定'}</span></div><div class="connection-actions">${user.role==='admin'?'<span class="connection-status">已绑定</span>':`<button class="secondary" id="edit-email">${user.email?'更换':'绑定'}</button>${user.email?'<button class="text-button" id="unlink-email">解绑</button>':''}`}</div></div>`;
 }
 function bindAccountManagement(){
  if(!state.account)return;
@@ -12,6 +12,7 @@ function bindAccountManagement(){
 function openAccountAction(action,verified=false){
  if(!state.account)return;
  const user=state.account.user;
+ if(user.role==='admin'&&['email','unlink_email','password','delete'].includes(action))return;
  if((action==='unlink_email'&&!user.githubLogin)||(action==='unlink_github'&&!user.email)){toast('邮箱和 GitHub 至少需要保留一个');return;}
  $('account-dialog')?.remove();
  const dialog=document.createElement('dialog');dialog.id='account-dialog';dialog.className='account-dialog';document.body.append(dialog);

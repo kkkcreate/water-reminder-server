@@ -83,6 +83,12 @@ func TestAdministratorIntegration(t *testing.T) {
 		return result.Token
 	}
 	admin := login(owner)
+	for _, action := range []string{"email", "unlink_email", "password", "delete"} {
+		call("POST", "/api/me/account", admin, map[string]string{"action": action, "email": "change@example.test", "password": "new-password-123", "confirmation": "注销"}, 403)
+	}
+	call("POST", "/api/auth/email-code", "", map[string]string{"email": owner, "purpose": "reset"}, 403)
+	call("POST", "/api/auth/register", "", map[string]string{"email": owner, "password": "replace-password-123", "nickname": "attack", "code": "123456"}, 403)
+	call("POST", "/api/auth/reset-password", "", map[string]string{"email": owner, "password": "replace-password-123", "code": "123456"}, 403)
 	member := login("member@example.test")
 	base := fmt.Sprintf("/api/admin/users/%d/", targetID)
 	call("GET", "/api/admin/users", "", nil, 401)
@@ -178,6 +184,38 @@ func TestAdministratorIntegration(t *testing.T) {
 	if remaining != 0 {
 		t.Fatal("GitHub 绑定未删除")
 	}
+	if _, err := db.Exec("INSERT INTO records(user_id,record_id,amount,day,recorded_at) VALUES(?,'developer-test',5000,?,'2026-12-10T00:00:00Z')", ownerID, model.Today()); err != nil {
+		t.Fatal(err)
+	}
+	for _, period := range []string{"day", "week", "month", "year"} {
+		var ranking struct {
+			Items []struct {
+				UserID uint64
+				Rank   int
+			}
+			Total int
+		}
+		json.Unmarshal(call("GET", "/api/leaderboard?period="+period, "", nil, 200), &ranking)
+		var normal int
+		db.QueryRow("SELECT COUNT(*) FROM users WHERE id<>?", ownerID).Scan(&normal)
+		if ranking.Total != normal {
+			t.Fatal("排行榜人数包含管理员")
+		}
+		for _, item := range ranking.Items {
+			if item.UserID == ownerID {
+				t.Fatal("排行榜泄露管理员")
+			}
+		}
+		if len(ranking.Items) > 0 && ranking.Items[0].Rank != 1 {
+			t.Fatal("排名有缺口")
+		}
+	}
+	if err := database.ResetAdministratorPassword(context.Background(), db, []byte("script-only-password-123")); err != nil {
+		t.Fatal(err)
+	}
+	call("GET", "/api/me", admin, nil, 401)
+	call("POST", "/api/auth/login", "", map[string]string{"email": owner, "password": "test-password-123"}, 401)
+	call("POST", "/api/auth/login", "", map[string]string{"email": owner, "password": "script-only-password-123"}, 200)
 	// 管理员已固定到用户编号后，修改配置或注册其他邮箱不能转移权限。
 	newOwner := "new-owner@example.test"
 	newServer := New(db, Config{AdminEmail: newOwner, CodeKey: strings.Repeat("k", 32), Mailer: sender, WebDir: t.TempDir()})

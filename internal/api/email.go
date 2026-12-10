@@ -39,6 +39,10 @@ func (s *Server) sendCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	email, valid := normalizeEmail(v.Email)
+	if s.administratorEmail(email) && (v.Purpose == "register" || v.Purpose == "reset" || v.Purpose == "bind") {
+		fail(w, 403, "管理员账户不开放注册或邮箱找回，请使用服务器管理脚本")
+		return
+	}
 	_, accountRequest := r.Context().Value(userKey{}).(User)
 	if !valid || (v.Purpose != "register" && v.Purpose != "reset" && !(accountRequest && (v.Purpose == "bind" || v.Purpose == "security"))) {
 		fail(w, 400, "邮箱或验证码用途无效")
@@ -152,6 +156,10 @@ func (s *Server) resetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	email, valid := normalizeEmail(v.Email)
+	if s.administratorEmail(email) {
+		fail(w, 403, "管理员密码仅可通过服务器脚本重设")
+		return
+	}
 	if !valid || len(v.Password) < 12 || len(v.Password) > 72 {
 		fail(w, 400, "邮箱无效或密码不在 12–72 字节范围内")
 		return

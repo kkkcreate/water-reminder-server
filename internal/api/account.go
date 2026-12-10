@@ -20,6 +20,17 @@ import (
 
 var usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{2,31}$`)
 
+func (s *Server) administratorEmail(email string) bool {
+	var fixed string
+	err := s.DB.QueryRow("SELECT email FROM administrator WHERE id=1").Scan(&fixed)
+	if errors.Is(err, sql.ErrNoRows) {
+		fixed = s.Cfg.AdminEmail
+	} else if err != nil {
+		return true
+	}
+	return fixed != "" && strings.EqualFold(email, fixed)
+}
+
 func (s *Server) decorateUser(ctx context.Context, u *User) error {
 	err := s.DB.QueryRowContext(ctx, "SELECT username,has_password FROM account_profiles WHERE user_id=?", u.ID).Scan(&u.Username, &u.HasPassword)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -160,6 +171,10 @@ func (s *Server) accountAction(w http.ResponseWriter, r *http.Request) {
 		Confirmation string `json:"confirmation"`
 	}
 	if !decode(w, r, &v) {
+		return
+	}
+	if u.Role == "admin" && (v.Action == "email" || v.Action == "unlink_email" || v.Action == "password" || v.Action == "delete") {
+		fail(w, 403, "管理员邮箱固定，密码仅可通过服务器脚本重设，账户不能注销")
 		return
 	}
 	tx, err := s.DB.BeginTx(r.Context(), nil)

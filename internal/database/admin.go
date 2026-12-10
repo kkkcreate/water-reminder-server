@@ -51,7 +51,7 @@ func BootstrapAdministrator(ctx context.Context, db *sql.DB, candidate string) (
 	return email, ensureAdministratorAccount(ctx, db, email)
 }
 
-// 未注册的管理员只创建账户，随机密码不保存明文；首次使用通过邮箱找回密码设置。
+// 未注册的管理员只创建账户，随机密码不保存明文；首次使用通过服务器管理脚本设置。
 func ensureAdministratorAccount(ctx context.Context, db *sql.DB, email string) error {
 	var exists bool
 	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM users WHERE email=?)", email).Scan(&exists); err != nil {

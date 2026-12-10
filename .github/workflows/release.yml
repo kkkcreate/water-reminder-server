@@ -56,7 +56,7 @@ jobs:
         run: |
           set -euo pipefail
           # 已有版本由 GitHub 拒绝重复创建；不覆盖旧附件或移动标签。
-          gh release create "$VERSION" artifact/qingyin-server-image.tar.gz artifact/qingyin-server-image.tar.gz.sha256 \
+          gh release create "$VERSION" artifact/qingyin-server-image.tar.gz artifact/qingyin-server-image.tar.gz.sha256 artifact/reset-admin-password.sh \
             --repo "$REPO" --target "$COMMIT" --title "$VERSION" --generate-notes --draft
           gh release edit "$VERSION" --repo "$REPO" --draft=false --latest
   deploy:

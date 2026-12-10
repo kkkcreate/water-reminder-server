@@ -57,12 +57,6 @@ func TestAccountManagementIntegration(t *testing.T) {
 	call("POST", "/api/me/account", first, map[string]string{"action": "unlink_email"}, 409)
 	u := call("GET", "/api/me", first, nil, 200)
 	id := uint64(u["id"].(float64))
-	if _, err := db.Exec("INSERT INTO administrator_account VALUES(1,?)", id); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec("INSERT INTO administrator VALUES(1,?)", "first@example.test"); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := s.githubUser(context.Background(), githubProfile{ID: 7001, Login: "old-github"}, id); err != nil {
 		t.Fatal(err)
 	}
@@ -75,9 +69,6 @@ func TestAccountManagementIntegration(t *testing.T) {
 	call("POST", "/api/me/account", first, map[string]string{"action": "email", "email": "new@example.test", "code": "000000"}, 400)
 	call("POST", "/api/me/account", first, map[string]string{"action": "email", "email": "new@example.test", "code": mail.code("new@example.test", "bind")}, 200)
 	call("POST", "/api/auth/login", "", map[string]string{"email": "new@example.test", "password": "password-for-test-123"}, 200)
-	if call("GET", "/api/me", first, nil, 200)["role"] != "admin" {
-		t.Fatal("更换邮箱不应丢失管理权限")
-	}
 	// 并发解绑由用户行锁串行执行，只有其中一种方式可以被移除。
 	verify(first)
 	codes := make(chan int, 2)
@@ -136,9 +127,6 @@ func TestAccountManagementIntegration(t *testing.T) {
 	db.QueryRow("SELECT COUNT(*) FROM admin_audit WHERE actor_id=? OR target_id=?", id, id).Scan(&n)
 	if n != 0 {
 		t.Fatal("审计身份未清理")
-	}
-	if owner, err := database.BootstrapAdministrator(context.Background(), db, "first@example.test"); err != nil || owner != "" {
-		t.Fatal("注销后不应重建管理员账户", owner, err)
 	}
 	call("GET", "/api/me", first, nil, 401)
 	call("GET", "/api/me", second, nil, 200)
