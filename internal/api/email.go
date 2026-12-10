@@ -39,7 +39,8 @@ func (s *Server) sendCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	email, valid := normalizeEmail(v.Email)
-	if !valid || (v.Purpose != "register" && v.Purpose != "reset") {
+	_, accountRequest := r.Context().Value(userKey{}).(User)
+	if !valid || (v.Purpose != "register" && v.Purpose != "reset" && !(accountRequest && (v.Purpose == "bind" || v.Purpose == "security"))) {
 		fail(w, 400, "邮箱或验证码用途无效")
 		return
 	}
@@ -171,6 +172,10 @@ func (s *Server) resetPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	if _, e = tx.ExecContext(r.Context(), "UPDATE users SET password_hash=? WHERE email=?", hash, email); e != nil {
+		fail(w, 500, "重设密码失败")
+		return
+	}
+	if _, e = tx.ExecContext(r.Context(), "UPDATE account_profiles p JOIN users u ON u.id=p.user_id SET p.has_password=1 WHERE u.email=?", email); e != nil {
 		fail(w, 500, "重设密码失败")
 		return
 	}

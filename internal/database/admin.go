@@ -16,6 +16,15 @@ import (
 
 // 首次绑定后固定管理员邮箱，修改 SMTP 配置不会转移管理权限。
 func BootstrapAdministrator(ctx context.Context, db *sql.DB, candidate string) (string, error) {
+	var fixed sql.NullInt64
+	if err := db.QueryRowContext(ctx, "SELECT user_id FROM administrator_account WHERE id=1").Scan(&fixed); err == nil {
+		if !fixed.Valid {
+			return "", nil
+		}
+		var address string
+		err = db.QueryRowContext(ctx, "SELECT COALESCE(email,'') FROM users WHERE id=?", fixed.Int64).Scan(&address)
+		return address, err
+	}
 	var email string
 	err := db.QueryRowContext(ctx, "SELECT email FROM administrator WHERE id=1").Scan(&email)
 	if err == nil {
@@ -49,7 +58,8 @@ func ensureAdministratorAccount(ctx context.Context, db *sql.DB, email string) e
 		return err
 	}
 	if exists {
-		return nil
+		_, err := db.ExecContext(ctx, "INSERT IGNORE INTO administrator_account(id,user_id) SELECT 1,id FROM users WHERE email=?", email)
+		return err
 	}
 	secret := make([]byte, 32)
 	if _, err := rand.Read(secret); err != nil {
@@ -85,6 +95,9 @@ func ensureAdministratorAccount(ctx context.Context, db *sql.DB, email string) e
 		if _, err = tx.ExecContext(ctx, "INSERT INTO goals(user_id,day,amount) VALUES(?,?,?)", id, model.Today(), fresh.Settings.Goal); err != nil {
 			return err
 		}
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT IGNORE INTO administrator_account(id,user_id) SELECT 1,id FROM users WHERE email=?", email); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

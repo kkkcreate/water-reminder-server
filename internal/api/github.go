@@ -162,8 +162,13 @@ func (s *Server) githubStart(w http.ResponseWriter, r *http.Request) {
 		Secret   string `json:"secret"`
 		Remember bool   `json:"rememberMe"`
 		Bind     bool   `json:"bind"`
+		Verify   bool   `json:"verify"`
 	}
 	if !decode(w, r, &input) {
+		return
+	}
+	if input.Verify && !input.Bind {
+		fail(w, 400, "请先登录再验证身份")
 		return
 	}
 	c, e := s.githubConfig(r.Context())
@@ -202,7 +207,46 @@ func (s *Server) githubStart(w http.ResponseWriter, r *http.Request) {
 		if !input.Desktop {
 			browser = hash[:]
 		}
-		_, e = s.DB.ExecContext(r.Context(), "INSERT INTO oauth_flows(id,ticket_hash,browser_hash,verifier,desktop,remember_login,bind_user,expires_at) VALUES(?,?,?,?,?,?,?,?)", id, hash[:], browser, verifier, input.Desktop, input.Remember, bind, time.Now().UTC().Add(10*time.Minute))
+		if bind != 0 {
+			tx, err := s.DB.BeginTx(r.Context(), nil)
+			if err != nil {
+				fail(w, 503, "无法创建授权请求")
+				return
+			}
+			defer tx.Rollback()
+			var locked uint64
+			if err = tx.QueryRowContext(r.Context(), "SELECT id FROM users WHERE id=? FOR UPDATE", bind).Scan(&locked); err != nil {
+				fail(w, 401, "账户已失效")
+				return
+			}
+			session := sha256.Sum256([]byte(token(r)))
+			if !input.Verify && !verifiedSession(r.Context(), tx, bind, session[:]) {
+				fail(w, 403, "请先验证身份")
+				return
+			}
+			var existing string
+			if err = tx.QueryRowContext(r.Context(), "SELECT COALESCE((SELECT external_id FROM oauth_identities WHERE user_id=? AND provider='github'),'')", bind).Scan(&existing); err != nil {
+				fail(w, 503, "无法读取绑定")
+				return
+			}
+			if input.Verify && existing == "" {
+				fail(w, 400, "该账户未绑定 GitHub")
+				return
+			}
+			_, e = tx.ExecContext(r.Context(), "INSERT INTO oauth_flows(id,ticket_hash,browser_hash,verifier,desktop,remember_login,bind_user,expires_at) VALUES(?,?,?,?,?,?,?,?)", id, hash[:], browser, verifier, input.Desktop, input.Remember, bind, time.Now().UTC().Add(10*time.Minute))
+			mode := "replace"
+			if input.Verify {
+				mode = "verify"
+			}
+			if e == nil {
+				_, e = tx.ExecContext(r.Context(), "INSERT INTO oauth_management(flow_id,session_hash,mode,expected_identity) VALUES(?,?,?,?)", id, session[:], mode, existing)
+			}
+			if e == nil {
+				e = tx.Commit()
+			}
+		} else {
+			_, e = s.DB.ExecContext(r.Context(), "INSERT INTO oauth_flows(id,ticket_hash,browser_hash,verifier,desktop,remember_login,bind_user,expires_at) VALUES(?,?,?,?,?,?,?,?)", id, hash[:], browser, verifier, input.Desktop, input.Remember, bind, time.Now().UTC().Add(10*time.Minute))
+		}
 		if e != nil {
 			fail(w, 503, "无法创建登录请求")
 			return
@@ -385,7 +429,11 @@ func (s *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 		}
 		profile, e = exchange(r.Context(), c, r.URL.Query().Get("code"), verifier, s.Cfg.Origin+"/api/auth/github/callback")
 		if e == nil {
-			user, e = s.githubUser(r.Context(), profile, bind)
+			if bind != 0 {
+				user, e = s.githubManage(r.Context(), id, profile, bind)
+			} else {
+				user, e = s.githubUser(r.Context(), profile, bind)
+			}
 			if e == nil {
 				s.importGithubAvatar(r.Context(), user, profile.AvatarURL)
 			}
@@ -449,6 +497,8 @@ func (s *Server) githubFinish(w http.ResponseWriter, r *http.Request) {
 		respond(w, 200, map[string]bool{"pending": true})
 		return
 	}
+	var mode string
+	_ = tx.QueryRowContext(r.Context(), "SELECT mode FROM oauth_management WHERE flow_id=?", input.Flow).Scan(&mode)
 	if _, e = tx.ExecContext(r.Context(), "DELETE FROM oauth_flows WHERE id=?", input.Flow); e != nil {
 		fail(w, 503, "登录暂不可用")
 		return
@@ -462,7 +512,7 @@ func (s *Server) githubFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if bind != 0 {
-		respond(w, 200, map[string]bool{"linked": true})
+		respond(w, 200, map[string]bool{"linked": mode != "verify", "verified": mode == "verify"})
 		return
 	}
 	var u User

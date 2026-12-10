@@ -27,6 +27,8 @@ import (
 )
 
 type User struct {
+	Username    string `json:"username"`
+	HasPassword bool   `json:"hasPassword"`
 	GithubLogin string `json:"githubLogin,omitempty"`
 	Role        string `json:"role"`
 	ID          uint64 `json:"id"`
@@ -79,6 +81,9 @@ func New(db *sql.DB, c Config) http.Handler {
 	m.Handle("GET /api/me", s.auth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { respond(w, 200, r.Context().Value(userKey{})) })))
 	m.Handle("GET /api/state", s.auth(http.HandlerFunc(s.state)))
 	m.Handle("PUT /api/me/avatar", s.auth(http.HandlerFunc(s.avatar)))
+	m.Handle("POST /api/me/account", s.auth(http.HandlerFunc(s.accountAction)))
+	m.Handle("POST /api/me/verify", s.auth(http.HandlerFunc(s.verifyAccount)))
+	m.Handle("POST /api/me/email-code", s.auth(http.HandlerFunc(s.sendAccountCode)))
 	m.Handle("PUT /api/state", s.auth(http.HandlerFunc(s.save)))
 	m.Handle("POST /api/migrations/local", s.auth(http.HandlerFunc(s.migrate)))
 	m.HandleFunc("GET /api/leaderboard", s.leaderboard)
@@ -182,7 +187,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "数据库不可用")
 		return
 	}
-	respond(w, 200, map[string]any{"ok": true, "rememberLoginDays": 30, "version": "3.4.2"})
+	respond(w, 200, map[string]any{"ok": true, "rememberLoginDays": 30, "version": "3.5.0"})
 }
 func token(r *http.Request) string {
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
@@ -216,11 +221,18 @@ func (s *Server) auth(next http.Handler) http.Handler {
 			fail(w, 409, "登录账户已变更，请刷新后重试")
 			return
 		}
-		u.Role = s.role(u.Email)
+		if e = s.decorateUser(r.Context(), &u); e != nil {
+			fail(w, 503, "账户信息暂不可用")
+			return
+		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey{}, u)))
 	})
 }
 func (s *Server) issue(w http.ResponseWriter, r *http.Request, u User, expectedHash []byte, remember bool) {
+	if err := s.decorateUser(r.Context(), &u); err != nil {
+		fail(w, 503, "账户信息暂不可用")
+		return
+	}
 	buf := make([]byte, 32)
 	if _, e := rand.Read(buf); e != nil {
 		fail(w, 500, "无法创建会话")
@@ -240,9 +252,17 @@ func (s *Server) issue(w http.ResponseWriter, r *http.Request, u User, expectedH
 	}
 	defer tx.Rollback()
 	var currentHash []byte
-	if e = tx.QueryRowContext(r.Context(), "SELECT password_hash FROM users WHERE id=? FOR UPDATE", u.ID).Scan(&currentHash); e != nil || !bytes.Equal(currentHash, expectedHash) {
+	var currentEmail string
+	if e = tx.QueryRowContext(r.Context(), "SELECT password_hash,COALESCE(email,'') FROM users WHERE id=? FOR UPDATE", u.ID).Scan(&currentHash, &currentEmail); e != nil || !bytes.Equal(currentHash, expectedHash) || currentEmail != u.Email {
 		fail(w, 401, "密码已更改，请重新登录")
 		return
+	}
+	if u.GithubLogin != "" {
+		var login string
+		if e = tx.QueryRowContext(r.Context(), "SELECT login FROM oauth_identities WHERE user_id=? AND provider='github'", u.ID).Scan(&login); e != nil || login != u.GithubLogin {
+			fail(w, 401, "账户绑定已变更，请重新登录")
+			return
+		}
 	}
 	var disabled bool
 	if e = tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM account_controls WHERE user_id=? AND disabled=1)", u.ID).Scan(&disabled); e != nil {
@@ -253,7 +273,7 @@ func (s *Server) issue(w http.ResponseWriter, r *http.Request, u User, expectedH
 		fail(w, 403, "账户已被禁用，请联系管理员")
 		return
 	}
-	u.Role = s.role(u.Email)
+	u.Role = s.accountRole(u.ID, u.Email)
 	_, e = tx.ExecContext(r.Context(), "INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)", hash[:], u.ID, expires)
 	if e != nil {
 		fail(w, 500, "无法创建会话")
@@ -273,6 +293,7 @@ func (s *Server) issue(w http.ResponseWriter, r *http.Request, u User, expectedH
 }
 
 type credentials struct {
+	Username   string `json:"username"`
 	Code       string `json:"code"`
 	Email      string `json:"email"`
 	Password   string `json:"password"`
@@ -291,6 +312,14 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	}
 	v.Email = strings.ToLower(strings.TrimSpace(v.Email))
 	v.Nickname = strings.TrimSpace(v.Nickname)
+	v.Username = strings.ToLower(strings.TrimSpace(v.Username))
+	if v.Username != "" {
+		if !usernamePattern.MatchString(v.Username) || strings.HasPrefix(v.Username, "user_") {
+			fail(w, 400, "用户名需 3–32 位字母、数字、点、短横线或下划线，user_ 前缀保留")
+			return
+		}
+		v.Nickname = v.Username
+	}
 	addr, e := mail.ParseAddress(v.Email)
 	if e != nil || addr.Address != v.Email || len(v.Email) > 254 || len(v.Password) < 12 || len(v.Password) > 72 || utf8.RuneCountInString(v.Nickname) < 1 || utf8.RuneCountInString(v.Nickname) > 40 {
 		fail(w, 400, "邮箱格式无效，昵称限 1–40 字，密码需 12–72 字节")
@@ -324,6 +353,14 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, _ := res.LastInsertId()
+	name := v.Username
+	if name == "" {
+		name = "user_" + strconv.FormatInt(id, 10)
+	}
+	if _, e = tx.ExecContext(r.Context(), "INSERT INTO account_profiles(user_id,username,has_password) VALUES(?,?,1)", id, name); e != nil {
+		fail(w, 409, "用户名已被使用")
+		return
+	}
 	if _, e = tx.ExecContext(r.Context(), "INSERT INTO goals(user_id,day,amount) VALUES(?,?,?)", id, model.Today(), d.Settings.Goal); e != nil {
 		fail(w, 500, "注册失败")
 		return
@@ -345,13 +382,13 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	var u User
 	var hash []byte
-	e := s.DB.QueryRowContext(r.Context(), "SELECT u.id,u.email,u.nickname,u.password_hash,COALESCE(a.image,''),COALESCE(g.login,'') FROM users u LEFT JOIN user_avatars a ON a.user_id=u.id LEFT JOIN oauth_identities g ON g.user_id=u.id AND g.provider='github' WHERE u.email=?", strings.ToLower(strings.TrimSpace(v.Email))).Scan(&u.ID, &u.Email, &u.Nickname, &hash, &u.Avatar, &u.GithubLogin)
+	e := s.DB.QueryRowContext(r.Context(), "SELECT u.id,COALESCE(u.email,''),u.nickname,u.password_hash,COALESCE(a.image,''),COALESCE(g.login,'') FROM users u LEFT JOIN user_avatars a ON a.user_id=u.id LEFT JOIN oauth_identities g ON g.user_id=u.id AND g.provider='github' LEFT JOIN account_profiles p ON p.user_id=u.id WHERE (u.email=? OR p.username=?) AND COALESCE(p.has_password,1)=1", strings.ToLower(strings.TrimSpace(v.Email)), strings.ToLower(strings.TrimSpace(v.Email))).Scan(&u.ID, &u.Email, &u.Nickname, &hash, &u.Avatar, &u.GithubLogin)
 	if e != nil {
 		hash = []byte("$2a$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW")
 	}
 	valid := bcrypt.CompareHashAndPassword(hash, []byte(v.Password)) == nil
 	if e != nil || !valid {
-		fail(w, 401, "邮箱或密码不正确")
+		fail(w, 401, "用户名、邮箱或密码不正确")
 		return
 	}
 	s.issue(w, r, u, hash, v.RememberMe)

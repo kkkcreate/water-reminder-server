@@ -12,6 +12,14 @@ CREATE TABLE IF NOT EXISTS user_avatars (
  image MEDIUMTEXT NOT NULL,
  FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS account_profiles (
+ user_id BIGINT UNSIGNED PRIMARY KEY,
+ username VARCHAR(32) CHARACTER SET ascii COLLATE ascii_general_ci NOT NULL UNIQUE,
+ has_password BOOLEAN NOT NULL DEFAULT TRUE,
+ FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+INSERT IGNORE INTO account_profiles(user_id,username,has_password) SELECT id,CONCAT('user_',id),email IS NOT NULL FROM users;
+
 CREATE TABLE IF NOT EXISTS oauth_config (
  id TINYINT PRIMARY KEY,
  client_id VARCHAR(128) NOT NULL,
@@ -95,3 +103,24 @@ CREATE TABLE IF NOT EXISTS goals (
  FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
  CHECK (amount BETWEEN 100 AND 10000)
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS account_verifications (
+ session_hash BINARY(32) PRIMARY KEY,
+ user_id BIGINT UNSIGNED NOT NULL,
+ expires_at DATETIME(6) NOT NULL,
+ FOREIGN KEY(session_hash) REFERENCES sessions(token_hash) ON DELETE CASCADE,
+ FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS oauth_management (
+ flow_id CHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+ session_hash BINARY(32) NOT NULL,
+ mode VARCHAR(16) NOT NULL,
+ expected_identity VARCHAR(64) NOT NULL,
+ FOREIGN KEY(flow_id) REFERENCES oauth_flows(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS administrator_account (
+ id TINYINT PRIMARY KEY,
+ user_id BIGINT UNSIGNED NULL UNIQUE,
+ FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+INSERT IGNORE INTO administrator_account(id,user_id) SELECT 1,u.id FROM users u JOIN administrator a ON a.email=u.email WHERE a.id=1;

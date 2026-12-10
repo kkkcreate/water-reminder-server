@@ -75,6 +75,12 @@ func (s SMTP) Send(ctx context.Context, to, purpose, code string) error {
 	if purpose == "reset" {
 		action = "重设登录密码"
 	}
+	if purpose == "security" {
+		action = "验证账户身份"
+	}
+	if purpose == "bind" {
+		action = "绑定或更换邮箱"
+	}
 	body := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n你正在%s，验证码为：%s\r\n\r\n验证码 10 分钟内有效，只能使用一次。请勿向他人透露。\r\n如果不是你本人操作，请忽略此邮件。\r\n\r\n轻饮\r\n", s.From, to, mime.QEncoding.Encode("UTF-8", "轻饮 · 邮箱验证码"), action, code)
 	if _, err = w.Write([]byte(body)); err != nil {
 		return err

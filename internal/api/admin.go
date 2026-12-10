@@ -83,7 +83,7 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) {
 		if e = rows.Scan(&x.ID, &x.Email, &x.Nickname, &x.CreatedAt, &x.Disabled, &x.Records, &x.Amount, &x.Avatar, &x.GithubLogin); e != nil {
 			break
 		}
-		x.Role = s.role(x.Email)
+		x.Role = s.accountRole(x.ID, x.Email)
 		items = append(items, x)
 	}
 	if e == nil {
@@ -131,7 +131,7 @@ func (s *Server) adminAction(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "管理操作暂不可用")
 		return
 	}
-	if id == actor.ID || s.role(email) == "admin" {
+	if id == actor.ID || s.accountRole(id, email) == "admin" {
 		fail(w, 403, "不能对管理员账户执行此操作")
 		return
 	}
