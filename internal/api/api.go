@@ -27,11 +27,12 @@ import (
 )
 
 type User struct {
-	Role     string `json:"role"`
-	ID       uint64 `json:"id"`
-	Email    string `json:"email"`
-	Nickname string `json:"nickname"`
-	Avatar   string `json:"avatar"`
+	GithubLogin string `json:"githubLogin,omitempty"`
+	Role        string `json:"role"`
+	ID          uint64 `json:"id"`
+	Email       string `json:"email"`
+	Nickname    string `json:"nickname"`
+	Avatar      string `json:"avatar"`
 }
 type Config struct {
 	AdminEmail string
@@ -47,10 +48,12 @@ type bucket struct {
 	until time.Time
 }
 type Server struct {
-	DB     *sql.DB
-	Cfg    Config
-	mu     sync.Mutex
-	limits map[string]bucket
+	githubExchange func(context.Context, githubConfig, string, string, string) (githubProfile, error)
+	releases       releaseCache
+	DB             *sql.DB
+	Cfg            Config
+	mu             sync.Mutex
+	limits         map[string]bucket
 }
 type userKey struct{}
 
@@ -58,6 +61,15 @@ func New(db *sql.DB, c Config) http.Handler {
 	s := &Server{DB: db, Cfg: c, limits: map[string]bucket{}}
 	m := http.NewServeMux()
 	m.HandleFunc("GET /api/health", s.health)
+	m.HandleFunc("GET /api/auth/providers", s.authProviders)
+	m.HandleFunc("POST /api/auth/github/start", s.githubStart)
+	m.HandleFunc("GET /api/auth/github/launch", s.githubLaunch)
+	m.HandleFunc("GET /api/auth/github/callback", s.githubCallback)
+	m.HandleFunc("POST /api/auth/github/finish", s.githubFinish)
+	m.Handle("GET /api/admin/github", s.admin(http.HandlerFunc(s.githubSettings)))
+	m.Handle("PUT /api/admin/github", s.admin(http.HandlerFunc(s.githubSettings)))
+	m.HandleFunc("GET /api/releases/desktop", s.desktopRelease)
+	m.HandleFunc("GET /api/updates/windows-x86_64", s.desktopUpdate)
 	m.HandleFunc("POST /api/auth/register", s.register)
 	m.HandleFunc("POST /api/auth/email-code", s.sendCode)
 	m.HandleFunc("POST /api/auth/reset-password", s.resetPassword)
@@ -68,7 +80,7 @@ func New(db *sql.DB, c Config) http.Handler {
 	m.Handle("PUT /api/me/avatar", s.auth(http.HandlerFunc(s.avatar)))
 	m.Handle("PUT /api/state", s.auth(http.HandlerFunc(s.save)))
 	m.Handle("POST /api/migrations/local", s.auth(http.HandlerFunc(s.migrate)))
-	m.Handle("GET /api/leaderboard", s.auth(http.HandlerFunc(s.leaderboard)))
+	m.HandleFunc("GET /api/leaderboard", s.leaderboard)
 	m.Handle("GET /api/admin/users", s.admin(http.HandlerFunc(s.adminUsers)))
 	m.Handle("GET /api/admin/audit", s.admin(http.HandlerFunc(s.adminAudit)))
 	m.Handle("POST /api/admin/users/{id}/{action}", s.admin(http.HandlerFunc(s.adminAction)))
@@ -79,7 +91,7 @@ func New(db *sql.DB, c Config) http.Handler {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		if r.URL.Path != "/" && (!strings.HasSuffix(r.URL.Path, ".js") && !strings.HasSuffix(r.URL.Path, ".css") && !strings.HasSuffix(r.URL.Path, ".html")) {
+		if r.URL.Path != "/" && (!strings.HasSuffix(r.URL.Path, ".js") && !strings.HasSuffix(r.URL.Path, ".css") && !strings.HasSuffix(r.URL.Path, ".html") && r.URL.Path != "/favicon.ico" && r.URL.Path != "/assets/logo.png") {
 			http.NotFound(w, r)
 			return
 		}
@@ -169,7 +181,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "数据库不可用")
 		return
 	}
-	respond(w, 200, map[string]any{"ok": true, "rememberLoginDays": 30, "version": "3.3.0"})
+	respond(w, 200, map[string]any{"ok": true, "rememberLoginDays": 30, "version": "3.4.0"})
 }
 func token(r *http.Request) string {
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
@@ -189,7 +201,7 @@ func (s *Server) auth(next http.Handler) http.Handler {
 		}
 		hash := sha256.Sum256([]byte(raw))
 		var u User
-		e := s.DB.QueryRowContext(r.Context(), "SELECT u.id,u.email,u.nickname,COALESCE(a.image,'') FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN user_avatars a ON a.user_id=u.id LEFT JOIN account_controls c ON c.user_id=u.id WHERE token_hash=? AND expires_at>UTC_TIMESTAMP(6) AND COALESCE(c.disabled,0)=0", hash[:]).Scan(&u.ID, &u.Email, &u.Nickname, &u.Avatar)
+		e := s.DB.QueryRowContext(r.Context(), "SELECT u.id,COALESCE(u.email,''),u.nickname,COALESCE(a.image,''),COALESCE(g.login,'') FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN user_avatars a ON a.user_id=u.id LEFT JOIN account_controls c ON c.user_id=u.id LEFT JOIN oauth_identities g ON g.user_id=u.id AND g.provider='github' WHERE token_hash=? AND expires_at>UTC_TIMESTAMP(6) AND COALESCE(c.disabled,0)=0", hash[:]).Scan(&u.ID, &u.Email, &u.Nickname, &u.Avatar, &u.GithubLogin)
 		if e != nil {
 			if !errors.Is(e, sql.ErrNoRows) {
 				log.Printf("session lookup: %v", e)
@@ -332,7 +344,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	var u User
 	var hash []byte
-	e := s.DB.QueryRowContext(r.Context(), "SELECT u.id,u.email,u.nickname,u.password_hash,COALESCE(a.image,'') FROM users u LEFT JOIN user_avatars a ON a.user_id=u.id WHERE u.email=?", strings.ToLower(strings.TrimSpace(v.Email))).Scan(&u.ID, &u.Email, &u.Nickname, &hash, &u.Avatar)
+	e := s.DB.QueryRowContext(r.Context(), "SELECT u.id,u.email,u.nickname,u.password_hash,COALESCE(a.image,''),COALESCE(g.login,'') FROM users u LEFT JOIN user_avatars a ON a.user_id=u.id LEFT JOIN oauth_identities g ON g.user_id=u.id AND g.provider='github' WHERE u.email=?", strings.ToLower(strings.TrimSpace(v.Email))).Scan(&u.ID, &u.Email, &u.Nickname, &hash, &u.Avatar, &u.GithubLogin)
 	if e != nil {
 		hash = []byte("$2a$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW")
 	}

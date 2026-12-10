@@ -17,11 +17,11 @@ if (!window.__TAURI__) {
     }
     return {...data,settings:s};
   }
-  let dbPromise,current,local,account=null,initialized,queue=Promise.resolve();
+  let dbPromise,current,local,account=null,initialized,queue=Promise.resolve(),authNotice="";
   const listeners=new Set();
   const channel=typeof BroadcastChannel==='function'?new BroadcastChannel('qingyin-data'):null;
   const pending=()=>{const ids=new Set((current?.records||[]).map(r=>r.id));return (local?.records||[]).filter(r=>!ids.has(r.id));};
-  const snapshot=()=>({...structuredClone(current||fresh()),account:structuredClone(account),localRecords:account?pending().length:0,runtime:{packaged:false,web:true,active:false,blocked:false,met:false,displayMonitor:'web'}});
+  const snapshot=()=>({...structuredClone(current||fresh()),account:structuredClone(account),localRecords:account?pending().length:0,runtime:{authNotice,packaged:false,web:true,active:false,blocked:false,met:false,displayMonitor:'web'}});
   const publish=()=>{const next=snapshot();listeners.forEach(fn=>fn(next));return next;};
   function database(){
     if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{
@@ -72,7 +72,7 @@ if (!window.__TAURI__) {
     }catch{await useLocal();}
   }
   async function initialize(){
-    if(!initialized)initialized=(async()=>{await useLocal();await restore();})().catch(e=>{initialized=null;throw e;});
+    if(!initialized)initialized=(async()=>{await useLocal();const query=new URLSearchParams(location.search),flow=query.get("githubFlow");if(flow){query.delete("githubFlow");history.replaceState(null,"",location.pathname+"?"+query.toString());try{const result=await request("/auth/github/finish","POST",{flow});if(result.pending)authNotice="GitHub 授权尚未完成，请重试";else channel?.postMessage("session");}catch(e){authNotice=e.message;}}await restore();})().catch(e=>{initialized=null;throw e;});
     return initialized;
   }
   function serial(task){const result=queue.then(async()=>{await initialize();return task();});queue=result.catch(()=>{});return result;}
@@ -129,7 +129,10 @@ if (!window.__TAURI__) {
     import:importBackup,
     subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn);},
     cloud:(action,value={})=>serial(async()=>{
+      if(action==='providers')return request('/auth/providers');
+      if(action==='github_start'){const result=await request('/auth/github/start','POST',{desktop:false,rememberMe:value.rememberMe!==false,bind:value.bind===true});const url=new URL(result.url);if(url.origin!=='https://github.com'||url.pathname!=='/login/oauth/authorize')throw Error('登录地址无效');location.assign(url.href);return {pending:true};}
       if(action==='login'||action==='register'){
+        authNotice='';
         const {email,password,nickname='',code='',rememberMe=false}=value;
         const result=await request(`/auth/${action}`,'POST',{email,password,nickname,code,...(rememberMe?{rememberMe:true}:{})});
         const data=validate(await request('/state'));
@@ -143,7 +146,7 @@ if (!window.__TAURI__) {
       if(action==='refresh'||action==='migration_preview')return refresh();
       if(action==='sync'){await syncLocal();return snapshot();}
       if(action==='migrate_local')return syncLocal();
-      if(action==='leaderboard'){needAccount();return request(`/leaderboard?period=${encodeURIComponent(value.period)}&page=${Number(value.page)||1}`);}
+      if(action==='leaderboard')return request(`/leaderboard?period=${encodeURIComponent(value.period)}&page=${Number(value.page)||1}`);
       throw Error('操作不支持');
     })
   };

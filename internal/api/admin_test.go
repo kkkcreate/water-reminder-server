@@ -151,6 +151,33 @@ func TestAdministratorIntegration(t *testing.T) {
 		t.Fatal("审计记录丢失")
 	}
 	call("GET", "/api/me", admin, nil, 200)
+	create("extra@example.test")
+	call("GET", "/api/admin/github", "", nil, 401)
+	call("GET", "/api/admin/github", login("extra@example.test"), nil, 403)
+	secret := strings.Repeat("s", 40)
+	config := call("PUT", "/api/admin/github", admin, map[string]any{"clientId": "test-id", "clientSecret": secret, "enabled": true}, 400)
+	config = call("PUT", "/api/admin/github", admin, map[string]any{"clientId": "test_id", "clientSecret": secret, "enabled": true}, 200)
+	if strings.Contains(string(config), secret) {
+		t.Fatal("配置泄露密钥")
+	}
+	var blob string
+	db.QueryRow("SELECT secret_blob FROM oauth_config WHERE id=1").Scan(&blob)
+	if blob == secret || blob == "" {
+		t.Fatal("配置未加密")
+	}
+	call("PUT", "/api/admin/github", admin, map[string]any{"clientId": "test_id", "clientSecret": "", "enabled": true}, 200)
+	call("PUT", "/api/admin/github", admin, map[string]any{"clientId": "changed", "clientSecret": "", "enabled": true}, 400)
+	githubID, err := (&Server{DB: db}).githubUser(context.Background(), githubProfile{ID: 999, Login: "github-only"}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call("GET", "/api/admin/users", admin, nil, 200)
+	call("POST", fmt.Sprintf("/api/admin/users/%d/delete", githubID), admin, map[string]string{"confirmation": fmt.Sprintf("#%d", githubID)}, 200)
+	var remaining int
+	db.QueryRow("SELECT COUNT(*) FROM oauth_identities WHERE user_id=?", githubID).Scan(&remaining)
+	if remaining != 0 {
+		t.Fatal("GitHub 绑定未删除")
+	}
 	// 首次绑定时账户可以尚未注册，但必须经正常邮箱验证流程创建。
 	newOwner := "new-owner@example.test"
 	newServer := New(db, Config{AdminEmail: newOwner, CodeKey: strings.Repeat("k", 32), Mailer: sender, WebDir: t.TempDir()})

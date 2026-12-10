@@ -1,4 +1,4 @@
-let state, page = !window.__TAURI__ && new URLSearchParams(location.search).has('account') ? 'account' : 'today', period = 7, selectedDay = key(), month = new Date(new Date().getFullYear(), new Date().getMonth(), 1), toastTimer;
+let state, page = !window.__TAURI__ && new URLSearchParams(location.search).has('account') ? 'account' : (!window.__TAURI__ && new URLSearchParams(location.search).has('download') ? 'download' : 'today'), period = 7, selectedDay = key(), month = new Date(new Date().getFullYear(), new Date().getMonth(), 1), toastTimer;
 const $ = id => document.getElementById(id);
 function key(d = new Date()) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
 const amount = day => state.records.filter(r => r.day === day).reduce((s,r) => s + r.amount, 0);
@@ -86,13 +86,15 @@ function bindSettings() {
  $('import').onclick=()=>run(async()=>{if(await window.water.import()){state=await window.water.getState();render();}});
 }
 function render() {
-  const titles={account:['账户与同步','登录账户，记录每一杯水。'],leaderboard:['饮水排行榜','一起养成习惯，按照自身需要饮水。'],today:['今日饮水','不必一口气完成，小口慢饮就很好。'],stats:['饮水趋势','回看每一天，发现坚持带来的变化。'],calendar:['饮水日历','把认真照顾自己的日子，一一记下来。'],settings:['偏好设置','找到最适合你的补水节奏。']};
+  const titles={download:[window.water.desktop?'软件更新':'软件下载',''],account:['账户与同步','登录账户，记录每一杯水。'],leaderboard:['饮水排行榜','一起养成习惯，按照自身需要饮水。'],today:['今日饮水','不必一口气完成，小口慢饮就很好。'],stats:['饮水趋势','回看每一天，发现坚持带来的变化。'],calendar:['饮水日历','把认真照顾自己的日子，一一记下来。'],settings:['偏好设置','找到最适合你的补水节奏。']};
   $('page-title').textContent=titles[page][0];$('content').dataset.page=page;
   $('header-date').textContent=new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'});
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
-  $('content').innerHTML=({today:todayPage,stats:statsPage,calendar:calendarPage,settings:settingsPage,account:accountPage,leaderboard:leaderboardPage})[page]();
+  $('content').innerHTML=({today:todayPage,stats:statsPage,calendar:calendarPage,settings:settingsPage,account:accountPage,leaderboard:leaderboardPage,download:distributionPage})[page]();
   if($('web-account')){$('web-account').hidden=window.water.desktop;$('web-account').textContent=state.account?state.account.user.nickname:'本机 · 登录同步';}
+  if($('download-tab-label'))$('download-tab-label').textContent=window.water.desktop?'软件更新':'软件下载';
   bindCloudPage();
+  bindDistribution();
   if(page==='settings')bindSettings();
 }
 

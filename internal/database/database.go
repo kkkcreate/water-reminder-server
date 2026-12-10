@@ -22,6 +22,14 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 			}
 		}
 	}
+	var nullable string
+	if err := db.QueryRowContext(ctx, "SELECT IS_NULLABLE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users' AND COLUMN_NAME='email'").Scan(&nullable); err != nil {
+		return err
+	}
+	if nullable == "NO" {
+		_, err := db.ExecContext(ctx, "ALTER TABLE users MODIFY email VARCHAR(254) NULL")
+		return err
+	}
 	return nil
 }
 

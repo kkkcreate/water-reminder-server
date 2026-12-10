@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 const escapeHTML=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const amount=value=>value>=1000?`${(value/1000).toLocaleString('zh-CN',{maximumFractionDigits:3})} L`:`${value} ml`;
 const date=value=>new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});
-const labels={disable:'禁用账户',enable:'恢复账户',logout:'强制退出',delete:'删除账户'};
+const labels={disable:'禁用账户',enable:'恢复账户',logout:'强制退出',delete:'删除账户',github_config:'修改 GitHub 登录配置'};
 let user=null,view='users',page=1,generation=0,items=[],pending=null,busy=false;
 function error(message=''){$('error').textContent=message;$('error').hidden=!message;}
 function loginPanel(message=''){
@@ -27,7 +27,10 @@ function avatar(item){
 }
 async function load(){
  if(!user)return;
- const current=++generation;error();$('results').setAttribute('aria-busy','true');
+ const current=++generation;error();
+ $('github-settings').hidden=view!=='github';$('admin-list').hidden=view==='github';$('summary').hidden=view!=='users';
+ if(view==='github'){$('title').textContent='登录设置';try{const data=await request('/admin/github');if(current!==generation)return;const form=$('github-form');form.elements.clientId.value=data.clientId;form.elements.clientSecret.value='';form.elements.clientSecret.placeholder=data.hasSecret?'已配置，留空则保留':'';form.elements.enabled.checked=data.enabled;form.elements.callbackUrl.value=data.callbackUrl;$('github-status').textContent='';}catch(e){error(e.message);}return;}
+$('results').setAttribute('aria-busy','true');
  $('previous').disabled=true;$('next').disabled=true;
  try{
   const endpoint=view==='users'?`/admin/users?${new URLSearchParams({page:String(page),q:$('query').value.trim(),status:$('status').value})}`:`/admin/audit?page=${page}`;
@@ -39,10 +42,10 @@ async function load(){
    const pages=Math.max(1,Math.ceil(data.total/data.pageSize));
    if(page>pages){page=pages;return load();}
    $('summary').innerHTML=[['全部账户',data.summary.total],['正常账户',data.summary.active],['已禁用',data.summary.disabled]].map(([name,n])=>`<article><span>${name}</span><strong>${n}</strong></article>`).join('');
-   $('results').innerHTML=`<table><thead><tr><th>用户</th><th>状态</th><th>注册时间</th><th>饮水记录</th><th>累计饮水</th><th>操作</th></tr></thead><tbody>${items.map(item=>`<tr><td><div class="user-cell">${avatar(item)}<div><strong>${escapeHTML(item.nickname)}${item.role==='admin'?'<span class="role">管理员</span>':''}</strong><small>${escapeHTML(item.email)}</small></div></div></td><td><span class="status ${item.disabled?'disabled':''}">${item.disabled?'已禁用':'正常'}</span></td><td>${date(item.createdAt)}</td><td>${item.records}</td><td>${amount(item.amount)}</td><td>${item.role==='admin'?'—':`<div class="row-actions"><button data-id="${item.id}" data-action="${item.disabled?'enable':'disable'}">${item.disabled?'恢复':'禁用'}</button><button data-id="${item.id}" data-action="logout">强制退出</button><button class="delete" data-id="${item.id}" data-action="delete">删除</button></div>`}</td></tr>`).join('')||'<tr><td colspan="6" class="empty-row">没有匹配的账户</td></tr>'}</tbody></table>`;
+   $('results').innerHTML=`<table><thead><tr><th>用户</th><th>状态</th><th>注册时间</th><th>饮水记录</th><th>累计饮水</th><th>操作</th></tr></thead><tbody>${items.map(item=>`<tr><td><div class="user-cell">${avatar(item)}<div><strong>${escapeHTML(item.nickname)}${item.role==='admin'?'<span class="role">管理员</span>':''}</strong><small>${escapeHTML(item.email|| (item.githubLogin?"GitHub · "+item.githubLogin:`账户 #${item.id}`))}</small></div></div></td><td><span class="status ${item.disabled?'disabled':''}">${item.disabled?'已禁用':'正常'}</span></td><td>${date(item.createdAt)}</td><td>${item.records}</td><td>${amount(item.amount)}</td><td>${item.role==='admin'?'—':`<div class="row-actions"><button data-id="${item.id}" data-action="${item.disabled?'enable':'disable'}">${item.disabled?'恢复':'禁用'}</button><button data-id="${item.id}" data-action="logout">强制退出</button><button class="delete" data-id="${item.id}" data-action="delete">删除</button></div>`}</td></tr>`).join('')||'<tr><td colspan="6" class="empty-row">没有匹配的账户</td></tr>'}</tbody></table>`;
    $('next').disabled=page>=pages;$('page-number').textContent=`${page} / ${pages} · ${data.total} 个账户`;
   }else{
-   $('results').innerHTML=`<table><thead><tr><th>时间</th><th>操作</th><th>目标账户</th><th>管理员编号</th></tr></thead><tbody>${data.items.map(item=>`<tr><td>${date(item.createdAt)}</td><td>${labels[item.action]||escapeHTML(item.action)}</td><td>${escapeHTML(item.email||`已删除账户 #${item.targetId}`)}</td><td>#${item.actorId}</td></tr>`).join('')||'<tr><td colspan="4" class="empty-row">暂无操作记录</td></tr>'}</tbody></table>`;
+   $('results').innerHTML=`<table><thead><tr><th>时间</th><th>操作</th><th>目标账户</th><th>管理员编号</th></tr></thead><tbody>${data.items.map(item=>`<tr><td>${date(item.createdAt)}</td><td>${labels[item.action]||escapeHTML(item.action)}</td><td>${escapeHTML(item.email||`账户 #${item.targetId}`)}</td><td>#${item.actorId}</td></tr>`).join('')||'<tr><td colspan="4" class="empty-row">暂无操作记录</td></tr>'}</tbody></table>`;
    $('next').disabled=!data.hasMore;$('page-number').textContent=`第 ${page} 页`;
   }
   $('previous').disabled=page<=1;
@@ -62,16 +65,19 @@ $('results').onclick=event=>{
  const button=event.target.closest('[data-action]');if(!button||busy)return;
  const item=items.find(x=>String(x.id)===button.dataset.id);if(!item||item.role==='admin')return;
  pending={item,action:button.dataset.action};const deleting=pending.action==='delete';
- $('confirm-title').textContent=labels[pending.action];$('confirm-description').textContent=deleting?`删除 ${item.email} 的账户及全部云端饮水记录、头像和登录会话。此操作不可撤销。`:`确认对 ${item.email} 执行“${labels[pending.action]}”？`;
+ $('confirm-hint').textContent=item.email?'输入账户邮箱':`输入账户编号 #${item.id}`;
+ $('confirm-title').textContent=labels[pending.action];$('confirm-description').textContent=deleting?`删除 ${item.email||`#${item.id}`} 的账户及全部云端饮水记录、头像和登录会话。此操作不可撤销。`:`确认对 ${item.email||`#${item.id}`} 执行“${labels[pending.action]}”？`;
  $('confirm-label').hidden=!deleting;$('confirm-email').required=deleting;$('confirm-email').value='';$('action-error').textContent='';$('confirm-action').classList.toggle('danger',deleting);$('confirm-action').textContent=deleting?'删除账户':'确认';$('confirm').showModal();
 };
 $('cancel').onclick=()=>{if(!busy)$('confirm').close();};$('confirm').addEventListener('cancel',event=>{if(busy)event.preventDefault();});
 $('action-form').onsubmit=async event=>{
  event.preventDefault();if(!pending||busy)return;
- if(pending.action==='delete'&&$('confirm-email').value.trim().toLowerCase()!==pending.item.email){$('action-error').textContent='输入的邮箱不匹配';return;}
+ if(pending.action==='delete'&&$('confirm-email').value.trim().toLowerCase()!==(pending.item.email||`#${pending.item.id}`)){$('action-error').textContent='输入的账户信息不匹配';return;}
  busy=true;$('confirm-action').disabled=true;$('cancel').disabled=true;
  try{await request(`/admin/users/${pending.item.id}/${pending.action}`,'POST',{confirmation:$('confirm-email').value});$('confirm').close();pending=null;await load();}
  catch(e){$('action-error').textContent=e.message||'操作失败';}
  finally{busy=false;$('confirm-action').disabled=false;$('cancel').disabled=false;}
 };
 (async()=>{try{if(signedIn(await request('/me')))await load();}catch(e){loginPanel(e.message);}})();
+
+$('github-form').onsubmit=async event=>{event.preventDefault();const form=event.currentTarget,button=form.querySelector('button');button.disabled=true;$('github-status').textContent='';try{const data=await request('/admin/github','PUT',{clientId:form.elements.clientId.value.trim(),clientSecret:form.elements.clientSecret.value,enabled:form.elements.enabled.checked});form.elements.clientSecret.value='';form.elements.clientSecret.placeholder=data.hasSecret?'已配置，留空则保留':'';$('github-status').textContent='配置已保存';}catch(e){$('github-status').textContent=e.message;}finally{button.disabled=false;}};

@@ -2,6 +2,8 @@ if (window.__TAURI__) {
 const invoke = async (command, args) => { try { return await window.__TAURI__.core.invoke(command,args); } catch(e) { throw new Error(String(e)); } };
 window.water = {
  desktop: true,
+ updateStatus:()=>invoke('update_status'),checkUpdate:()=>invoke('check_update'),downloadUpdate:()=>invoke('download_update'),installUpdate:()=>invoke('install_update'),
+ onUpdateProgress:async fn=>window.__TAURI__.event.listen('update-progress',event=>fn(event.payload)),
  cloud: (action,value={}) => invoke('cloud_action',{action,value}),
  getState: () => invoke('get_state'), add: (amount,day) => invoke('add_water',{amount,day:day||null}), remove: id => invoke('remove_water',{id}),
  saveSettings: value => invoke('save_settings',{value}), preview: placement => invoke('preview_reminder',{placement}),

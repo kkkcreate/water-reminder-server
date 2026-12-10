@@ -67,6 +67,7 @@ func main() {
 		for range ticker.C {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			_, e := db.ExecContext(ctx, "DELETE FROM sessions WHERE expires_at<UTC_TIMESTAMP(6)")
+			_, _ = db.ExecContext(ctx, "DELETE FROM oauth_flows WHERE expires_at<UTC_TIMESTAMP(6)")
 			cancel()
 			if e != nil {
 				log.Print("清理过期会话失败")

@@ -65,7 +65,7 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "账户列表暂不可用")
 		return
 	}
-	rows, e := tx.QueryContext(r.Context(), "SELECT u.id,u.email,u.nickname,u.created_at,COALESCE(c.disabled,0),(SELECT COUNT(*) FROM records r WHERE r.user_id=u.id),(SELECT COALESCE(SUM(amount),0) FROM records r WHERE r.user_id=u.id),COALESCE((SELECT image FROM user_avatars a WHERE a.user_id=u.id),'')"+filter+" ORDER BY u.id DESC LIMIT 25 OFFSET ?", query, query, (page-1)*25)
+	rows, e := tx.QueryContext(r.Context(), "SELECT u.id,COALESCE(u.email,''),u.nickname,u.created_at,COALESCE(c.disabled,0),(SELECT COUNT(*) FROM records r WHERE r.user_id=u.id),(SELECT COALESCE(SUM(amount),0) FROM records r WHERE r.user_id=u.id),COALESCE((SELECT image FROM user_avatars a WHERE a.user_id=u.id),''),COALESCE((SELECT login FROM oauth_identities g WHERE g.user_id=u.id AND g.provider='github'),'')"+filter+" ORDER BY u.id DESC LIMIT 25 OFFSET ?", query, query, (page-1)*25)
 	if e != nil {
 		fail(w, 503, "账户列表暂不可用")
 		return
@@ -80,7 +80,7 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) {
 	items := []entry{}
 	for rows.Next() {
 		var x entry
-		if e = rows.Scan(&x.ID, &x.Email, &x.Nickname, &x.CreatedAt, &x.Disabled, &x.Records, &x.Amount, &x.Avatar); e != nil {
+		if e = rows.Scan(&x.ID, &x.Email, &x.Nickname, &x.CreatedAt, &x.Disabled, &x.Records, &x.Amount, &x.Avatar, &x.GithubLogin); e != nil {
 			break
 		}
 		x.Role = s.role(x.Email)
@@ -122,7 +122,7 @@ func (s *Server) adminAction(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	var email string
-	e = tx.QueryRowContext(r.Context(), "SELECT email FROM users WHERE id=? FOR UPDATE", id).Scan(&email)
+	e = tx.QueryRowContext(r.Context(), "SELECT COALESCE(email,'') FROM users WHERE id=? FOR UPDATE", id).Scan(&email)
 	if errors.Is(e, sql.ErrNoRows) {
 		fail(w, 404, "账户不存在")
 		return
@@ -139,7 +139,11 @@ func (s *Server) adminAction(w http.ResponseWriter, r *http.Request) {
 	case "disable", "enable":
 		_, e = tx.ExecContext(r.Context(), "INSERT INTO account_controls(user_id,disabled) VALUES(?,?) ON DUPLICATE KEY UPDATE disabled=?", id, action == "disable", action == "disable")
 	case "delete":
-		if strings.ToLower(strings.TrimSpace(input.Confirmation)) != email {
+		confirmation := email
+		if confirmation == "" {
+			confirmation = "#" + strconv.FormatUint(id, 10)
+		}
+		if strings.ToLower(strings.TrimSpace(input.Confirmation)) != confirmation {
 			fail(w, 400, "请准确输入要删除的账户邮箱")
 			return
 		}
