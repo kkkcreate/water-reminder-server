@@ -26,12 +26,17 @@ window.addEventListener('DOMContentLoaded',async()=>{
   for(const page of ['calendar','stats','settings','account','leaderboard']){document.querySelector(`nav [data-page="${page}"]`).click();await sleep(100);if(!document.querySelector('#content').textContent.trim())throw Error('页面为空');}
   document.querySelector('nav [data-page="account"]').click();
   for(const mode of ['login','register','reset_password']){
-   document.querySelector(`[data-auth-mode="${mode}"]`).click();await sleep(100);
+   const back=document.querySelector('[data-auth-mode="login"]');if(back){back.click();await sleep(50);}
+   if(mode!=='login')document.querySelector(`[data-auth-mode="${mode}"]`).click();await sleep(100);
    const form=document.querySelector('#auth-form');
    if(!form?.elements.email||form.elements.server)throw Error('账户表单未使用内置服务器配置');
    if(mode==='login'&&!form.elements.rememberMe?.checked)throw Error('30 天免登录未默认勾选');
    if(mode!=='login'&&form.elements.rememberMe)throw Error('免登录选项出现在非登录表单');
   }
+  const originalUpdate=(await window.water.updateStatus()).automatic;
+  await window.water.setAutomaticUpdates(false);if((await window.water.updateStatus()).automatic!==false)throw Error('关闭自动更新未保存');
+  await window.water.setAutomaticUpdates(true);if((await window.water.updateStatus()).automatic!==true)throw Error('开启自动更新未保存');
+  await window.water.setAutomaticUpdates(originalUpdate);
   const original=(await window.water.getState()).settings;
   document.querySelector('nav [data-page="settings"]').click();
   const quick=document.querySelector('[name="quick0"]');quick.value='320';quick.dispatchEvent(new Event('change',{bubbles:true}));
@@ -42,7 +47,7 @@ window.addEventListener('DOMContentLoaded',async()=>{
   for(let i=0;i<40;i++){if((await window.water.getState()).runtime.displayMonitor==='ready')break;await sleep(250);}
   if((await window.water.getState()).runtime.displayMonitor!=='ready')throw Error('原生显示监听未就绪');
   await window.water.preview('center');await sleep(1000);await window.water.closePreview();
-  await invoke('smoke_result',{ok:true,message:'WebView2 界面、IPC、450/500 ml 记录删除、日历统计设置、原生电源监听及提醒窗口创建通过'});
+  await invoke('smoke_result',{ok:true,message:'WebView2 界面、IPC、450/500 ml 记录删除、日历统计设置、自动更新开关持久保存、原生电源监听及提醒窗口创建通过'});
  }catch(e){await invoke('smoke_result',{ok:false,message:String(e)});}
 });
 
