@@ -137,7 +137,11 @@ func (s *Server) githubSettings(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) authProviders(w http.ResponseWriter, r *http.Request) {
 	c, e := s.githubConfig(r.Context())
-	respond(w, 200, map[string]bool{"github": e == nil && c.Enabled && c.Secret != ""})
+	if e != nil {
+		fail(w, 503, "GitHub 登录配置暂不可用")
+		return
+	}
+	respond(w, 200, map[string]bool{"github": c.Enabled && c.Secret != ""})
 }
 func oauthCookie(w http.ResponseWriter, value string, secure bool) {
 	http.SetCookie(w, &http.Cookie{Name: "qingyin_oauth", Value: value, Path: "/api/auth/github", HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode, MaxAge: 600})

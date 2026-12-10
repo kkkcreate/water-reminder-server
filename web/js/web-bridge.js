@@ -54,8 +54,8 @@ if (!window.__TAURI__) {
   async function request(path,method='GET',body,timeout=30000){
     let response;
     const headers={'Content-Type':'application/json','X-Qingyin-Request':'1'};
-    if(account&&method!=='GET'&&(!path.startsWith('/auth/')||path==='/auth/logout'))headers['X-Qingyin-Account']=String(account.user.id);
-    try{response=await fetch(`/api${path}`,{method,credentials:'same-origin',headers,body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(timeout)});}
+    if(account&&method!=='GET'&&(!path.startsWith('/auth/')||path==='/auth/logout'||path==='/auth/github/start'))headers['X-Qingyin-Account']=String(account.user.id);
+    try{response=await fetch(`/api${path}`,{method,credentials:'same-origin',cache:'no-store',headers,body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(timeout)});}
     catch{throw Error('连接失败，请刷新核对后重试；本机记录仍然保留');}
     let data;try{data=await response.json();}catch{throw Error('服务器返回无效，请稍后重试');}
     if(!response.ok){
@@ -72,7 +72,7 @@ if (!window.__TAURI__) {
     }catch{await useLocal();}
   }
   async function initialize(){
-    if(!initialized)initialized=(async()=>{await useLocal();const query=new URLSearchParams(location.search),flow=query.get("githubFlow");if(flow){query.delete("githubFlow");history.replaceState(null,"",location.pathname+"?"+query.toString());try{const result=await request("/auth/github/finish","POST",{flow});if(result.pending)authNotice="GitHub 授权尚未完成，请重试";else channel?.postMessage("session");}catch(e){authNotice=e.message;}}await restore();})().catch(e=>{initialized=null;throw e;});
+    if(!initialized)initialized=(async()=>{await useLocal();const query=new URLSearchParams(location.search),flow=query.get("githubFlow");if(flow){query.delete("githubFlow");history.replaceState(null,"",location.pathname+"?"+query.toString());try{const result=await request("/auth/github/finish","POST",{flow});if(result.pending)authNotice="GitHub 授权尚未完成，请重试";else channel?.postMessage("session");}catch(e){authNotice=e.message;}}await restore();if(flow&&sessionStorage.getItem('qingyin-admin-login')===flow){sessionStorage.removeItem('qingyin-admin-login');if(!authNotice&&account)location.replace('/admin.html');}})().catch(e=>{initialized=null;throw e;});
     return initialized;
   }
   function serial(task){const result=queue.then(async()=>{await initialize();return task();});queue=result.catch(()=>{});return result;}

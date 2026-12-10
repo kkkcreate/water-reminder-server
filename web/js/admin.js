@@ -4,32 +4,38 @@ const escapeHTML=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<
 const amount=value=>value>=1000?`${(value/1000).toLocaleString('zh-CN',{maximumFractionDigits:3})} L`:`${value} ml`;
 const date=value=>new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});
 const labels={disable:'禁用账户',enable:'恢复账户',logout:'强制退出',delete:'删除账户',github_config:'修改 GitHub 登录配置'};
-let user=null,view='users',page=1,generation=0,items=[],pending=null,busy=false;
+let user=null,view='users',page=1,generation=0,items=[],pending=null,busy=false,providerRequest;
+
 function error(message=''){$('error').textContent=message;$('error').hidden=!message;}
 function loginPanel(message=''){
- user=null;$('workspace').hidden=true;$('identity').hidden=true;$('login-panel').hidden=false;
+ user=null;generation++;items=[];pending=null;view='users';page=1;
+ document.body.classList.add('auth-mode');$('title').textContent='管理员登录';$('admin-nav').hidden=true;
+ $('workspace').hidden=true;$('identity').hidden=true;$('login-panel').hidden=false;
+ $('results').replaceChildren();$('summary').replaceChildren();$('admin-email').textContent='';$('github-form').reset();$('login-form').elements.password.value='';
+ document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view==='users'));
+ loadLoginProviders();
  if($('confirm').open)$('confirm').close();error(message);
 }
 async function request(path,method='GET',body){
  const headers={'Content-Type':'application/json','X-Qingyin-Request':'1'};
  if(user&&!path.startsWith('/auth/login'))headers['X-Qingyin-Account']=String(user.id);
- const response=await fetch(`/api${path}`,{method,headers,credentials:'same-origin',body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
+ const response=await fetch(`/api${path}`,{method,headers,credentials:'same-origin',cache:'no-store',body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
  const data=await response.json();
- if(!response.ok){if(response.status===401)loginPanel('登录已失效，请重新登录');throw Error(data.error||'请求失败');}
+ if(!response.ok){if(response.status===401)loginPanel('登录已失效，请重新登录');const error=Error(data.error||'请求失败');error.status=response.status;throw error;}
  return data;
 }
 function signedIn(next){
  if(next.role!=='admin'){loginPanel('该账户没有管理员权限');return false;}
- user=next;$('login-panel').hidden=true;$('identity').hidden=false;$('workspace').hidden=false;$('admin-email').textContent=user.email;return true;
+ user=next;document.body.classList.remove('auth-mode');$('admin-nav').hidden=false;$('admin-github-login').hidden=true;$('login-panel').hidden=true;$('identity').hidden=false;$('workspace').hidden=false;$('admin-email').textContent=user.email;return true;
 }
 function avatar(item){
- return /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(item.avatar||'')?`<img class="avatar" src="${item.avatar}" alt="">`:`<span class="avatar">${escapeHTML(Array.from(item.nickname||'轻')[0])}</span>`;
+ return /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(item.avatar||'')?`<img class="avatar" width="36" height="36" src="${item.avatar}" alt="">`:`<span class="avatar">${escapeHTML(Array.from(item.nickname||'轻')[0])}</span>`;
 }
 async function load(){
  if(!user)return;
  const current=++generation;error();
  $('github-settings').hidden=view!=='github';$('admin-list').hidden=view==='github';$('summary').hidden=view!=='users';
- if(view==='github'){$('title').textContent='登录设置';try{const data=await request('/admin/github');if(current!==generation)return;const form=$('github-form');form.elements.clientId.value=data.clientId;form.elements.clientSecret.value='';form.elements.clientSecret.placeholder=data.hasSecret?'已配置，留空则保留':'';form.elements.enabled.checked=data.enabled;form.elements.callbackUrl.value=data.callbackUrl;$('github-status').textContent='';}catch(e){error(e.message);}return;}
+ if(view==='github'){$('title').textContent='登录设置';try{const data=await request('/admin/github');if(current!==generation)return;const form=$('github-form');form.elements.clientId.value=data.clientId;form.elements.clientSecret.value='';form.elements.clientSecret.placeholder=data.hasSecret?'已配置，留空则保留':'';form.elements.enabled.checked=data.enabled;form.elements.callbackUrl.value=data.callbackUrl;$('github-status').textContent='';}catch(e){if(current===generation)error(e.message);}return;}
 $('results').setAttribute('aria-busy','true');
  $('previous').disabled=true;$('next').disabled=true;
  try{
@@ -57,7 +63,7 @@ $('login-form').onsubmit=async event=>{
  try{const data=await request('/auth/login','POST',{email:form.elements.email.value,password:form.elements.password.value,rememberMe:form.elements.remember.checked});form.elements.password.value='';if(signedIn(data.user)){page=1;await load();}}
  catch(e){error(e.message||'登录失败');}finally{button.disabled=false;}
 };
-$('logout').onclick=async()=>{try{await request('/auth/logout','POST',{});generation++;loginPanel();}catch(e){error(e.message);}};
+$('logout').onclick=async()=>{try{await request('/auth/logout','POST',{});loginPanel();}catch(e){if(e.status===401)loginPanel();else error(e.message);}};
 document.querySelectorAll('[data-view]').forEach(button=>button.onclick=()=>{view=button.dataset.view;page=1;document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b===button));load();});
 $('filters').onsubmit=event=>{event.preventDefault();page=1;load();};$('status').onchange=()=>{page=1;load();};$('refresh').onclick=load;
 $('previous').onclick=()=>{page--;load();};$('next').onclick=()=>{page++;load();};
@@ -78,6 +84,40 @@ $('action-form').onsubmit=async event=>{
  catch(e){$('action-error').textContent=e.message||'操作失败';}
  finally{busy=false;$('confirm-action').disabled=false;$('cancel').disabled=false;}
 };
-(async()=>{try{if(signedIn(await request('/me')))await load();}catch(e){loginPanel(e.message);}})();
+(async()=>{try{if(signedIn(await request('/me')))await load();}catch(e){loginPanel(e.status===401?'':e.message);}})();
 
-$('github-form').onsubmit=async event=>{event.preventDefault();const form=event.currentTarget,button=form.querySelector('button');button.disabled=true;$('github-status').textContent='';try{const data=await request('/admin/github','PUT',{clientId:form.elements.clientId.value.trim(),clientSecret:form.elements.clientSecret.value,enabled:form.elements.enabled.checked});form.elements.clientSecret.value='';form.elements.clientSecret.placeholder=data.hasSecret?'已配置，留空则保留':'';$('github-status').textContent='配置已保存';}catch(e){$('github-status').textContent=e.message;}finally{button.disabled=false;}};
+
+function applyGithubConfig(data){
+ const form=$('github-form');form.elements.clientId.value=data.clientId;form.elements.clientSecret.value='';form.elements.clientSecret.placeholder=data.hasSecret?'已配置，留空则保留':'';form.elements.enabled.checked=data.enabled;form.elements.callbackUrl.value=data.callbackUrl;
+}
+$('github-form').onsubmit=async event=>{
+ event.preventDefault();const form=event.currentTarget,button=form.querySelector('button'),current=generation;button.disabled=true;$('github-status').textContent='';
+ try{
+  const expected={clientId:form.elements.clientId.value.trim(),enabled:form.elements.enabled.checked};
+  await request('/admin/github','PUT',{...expected,clientSecret:form.elements.clientSecret.value.trim()});
+  const saved=await request('/admin/github');const providers=await request('/auth/providers');
+  if(current!==generation||!user)return;
+  applyGithubConfig(saved);
+  if(saved.clientId!==expected.clientId||saved.enabled!==expected.enabled||providers.github!==expected.enabled)throw Error('配置校验未通过，请重新保存');
+  $('github-status').textContent=saved.enabled?'GitHub 登录已启用':'GitHub 登录已关闭';
+ }catch(e){if(current===generation)$('github-status').textContent=e.message;}finally{button.disabled=false;}
+};
+async function loadLoginProviders(){
+ if(user)return;
+ try{
+  providerRequest ||= request('/auth/providers').finally(()=>{providerRequest=null;});
+  const providers=await providerRequest;if(user)return;
+  $('admin-github-login').hidden=!providers.github;$('admin-github-error').textContent='';
+ }catch{if(!user){$('admin-github-login').hidden=false;$('admin-github-error').textContent='GitHub 登录暂不可用，请稍后重试';}}
+}
+$('admin-github-start').onclick=async()=>{
+ const button=$('admin-github-start');button.disabled=true;$('admin-github-error').textContent='';
+ try{
+  const result=await request('/auth/github/start','POST',{desktop:false,rememberMe:$('login-form').elements.remember.checked,bind:false});
+  const url=new URL(result.url);if(url.origin!=='https://github.com'||url.pathname!=='/login/oauth/authorize')throw Error('登录地址无效');
+  sessionStorage.setItem('qingyin-admin-login',result.flow);location.assign(url.href);
+ }catch(e){$('admin-github-error').textContent=e.message;button.disabled=false;}
+};
+window.addEventListener('focus',loadLoginProviders);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadLoginProviders();});
+setInterval(()=>{if(!document.hidden)loadLoginProviders();},30000);
