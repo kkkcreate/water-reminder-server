@@ -20,6 +20,10 @@ jobs:
           --health-retries=20
     steps:
       - uses: actions/checkout@v4
+      - name: Verify deployment failure and access controls
+        run: |
+          for script in scripts/*.sh; do bash -n "$script"; done
+          python3 scripts/test_deploy.py -v
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -160,6 +164,15 @@ jobs:
         run: |
           docker save qingyin-server:test | gzip > qingyin-server-image.tar.gz
           sha256sum qingyin-server-image.tar.gz > qingyin-server-image.tar.gz.sha256
+          curl -fsS http://localhost:8080/api/health > health.json
+          python3 - <<'PY'
+          import json, os
+          with open('health.json') as f:
+              health = json.load(f)
+          assert health['ok'] is True
+          with open('build-info.json', 'w') as f:
+              json.dump({'commit': os.environ['GITHUB_SHA'], 'version': health['version']}, f)
+          PY
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
@@ -167,4 +180,5 @@ jobs:
           path: |
             qingyin-server-image.tar.gz
             qingyin-server-image.tar.gz.sha256
+            build-info.json
           retention-days: 30

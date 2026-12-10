@@ -1,0 +1,65 @@
+name: Publish release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '与健康接口一致的正式版本，例如 v3.2.2'
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: qingyin-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: >-
+      github.repository_id == '1489651052' && github.actor_id == '363427570' &&
+      github.triggering_actor == 'kkkcreate' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download tested image for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          run=$(gh run list --repo "$REPO" --workflow ci.yml --commit "$COMMIT" --event push --status success --json databaseId --jq '.[0].databaseId')
+          [[ "$run" =~ ^[0-9]+$ ]] || { echo '请等待当前提交的 Go and MySQL 测试成功后重试'; exit 1; }
+          mkdir artifact
+          gh run download "$run" --repo "$REPO" --name qingyin-server-linux-amd64 --dir artifact
+          cd artifact
+          sha256sum -c qingyin-server-image.tar.gz.sha256
+          # 版本来自 CI 中实际运行容器的健康接口，并绑定同一次提交。
+          python3 - <<'PY'
+          import json, os
+          with open('build-info.json') as f:
+              build = json.load(f)
+          assert build['commit'] == os.environ['COMMIT']
+          assert 'v' + build['version'] == os.environ['VERSION']
+          PY
+      - name: Publish immutable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # 已有版本由 GitHub 拒绝重复创建；不覆盖旧附件或移动标签。
+          gh release create "$VERSION" artifact/qingyin-server-image.tar.gz artifact/qingyin-server-image.tar.gz.sha256 \
+            --repo "$REPO" --target "$COMMIT" --title "$VERSION" --generate-notes --draft
+          gh release edit "$VERSION" --repo "$REPO" --draft=false --latest
+  deploy:
+    needs: publish
+    uses: ./.github/workflows/deploy.yml
+    with:
+      version: ${{ inputs.version }}
+    secrets: inherit

@@ -1,0 +1,76 @@
+name: Deploy production
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '已发布的正式版本，例如 v3.2.1'
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: qingyin-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    # 同时核对原仓库、首次发起者和重跑者；公开源码不授予部署权限。
+    if: >-
+      github.repository_id == '1489651052' &&
+      github.actor_id == '363427570' &&
+      github.triggering_actor == 'kkkcreate' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'release' && !github.event.release.prerelease && !github.event.release.draft))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://qingyin.antfe.com
+    steps:
+      - name: Validate published version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version || github.event.release.tag_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          gh api "repos/kkkcreate/water-reminder-server/releases/tags/$VERSION" > "$RUNNER_TEMP/release.json"
+          python3 - <<'PY'
+          import json, os
+          with open(os.environ['RUNNER_TEMP'] + '/release.json') as f:
+              release = json.load(f)
+          assert release['tag_name'] == os.environ['VERSION']
+          assert not release['draft'] and not release['prerelease']
+          assert release['author']['login'] in ('kkkcreate', 'github-actions[bot]')
+          names = {a['name'] for a in release['assets']}
+          assert {'qingyin-server-image.tar.gz', 'qingyin-server-image.tar.gz.sha256'} <= names
+          PY
+      - name: Deploy through restricted SSH command
+        env:
+          VERSION: ${{ inputs.version || github.event.release.tag_name }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9.-]+$ ]] || exit 1
+          key="$RUNNER_TEMP/qingyin-deploy-key"
+          hosts="$RUNNER_TEMP/qingyin-known-hosts"
+          trap 'rm -f "$key" "$hosts"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$hosts"
+          ssh -T -i "$key" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$hosts" \
+            -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
+            "qingyin-deploy@$DEPLOY_HOST" "deploy $VERSION"
+          printf '### 部署成功\n\n版本：`%s`\n\n[打开轻饮](https://qingyin.antfe.com)\n' "$VERSION" >> "$GITHUB_STEP_SUMMARY"

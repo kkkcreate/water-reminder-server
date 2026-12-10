@@ -30,6 +30,8 @@ compose.yaml          Go + MySQL + Caddy
 
 ## 云服务器部署
 
+已经部署完成、希望以后通过 GitHub 一键更新：参见 [自动发布与部署](docs/automatic-deployment.md)。该流程仅允许仓库所有者发布/部署，提供更新前备份、版本健康检查与失败回退。
+
 需要一台安装 Docker Engine 和 Compose 插件的 Linux 服务器、一个指向服务器公网 IP 的域名，以及 SMTP 发信服务。开放入站 80/443，允许出站访问 SMTP。MySQL 3306 和应用 8080 不映射到公网。
 
 ```sh
