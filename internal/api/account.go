@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-sql-driver/mysql"
 	"golang.org/x/crypto/bcrypt"
@@ -165,6 +166,7 @@ func (s *Server) accountAction(w http.ResponseWriter, r *http.Request) {
 	var v struct {
 		Action       string `json:"action"`
 		Username     string `json:"username"`
+		Nickname     string `json:"nickname"`
 		Email        string `json:"email"`
 		Code         string `json:"code"`
 		Password     string `json:"password"`
@@ -194,7 +196,7 @@ func (s *Server) accountAction(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, "登录已失效")
 		return
 	}
-	if v.Action != "username" && !verifiedSession(r.Context(), tx, u.ID, session[:]) {
+	if v.Action != "username" && v.Action != "nickname" && !verifiedSession(r.Context(), tx, u.ID, session[:]) {
 		fail(w, 403, "请先验证身份")
 		return
 	}
@@ -211,10 +213,14 @@ func (s *Server) accountAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, err = tx.ExecContext(r.Context(), "UPDATE account_profiles SET username=? WHERE user_id=?", v.Username, u.ID)
-		if err == nil {
-			_, err = tx.ExecContext(r.Context(), "UPDATE users SET nickname=? WHERE id=?", v.Username, u.ID)
-			u.Nickname = v.Username
+	case "nickname":
+		v.Nickname = strings.TrimSpace(v.Nickname)
+		if utf8.RuneCountInString(v.Nickname) < 1 || utf8.RuneCountInString(v.Nickname) > 40 {
+			fail(w, 400, "昵称需 1–40 字")
+			return
 		}
+		_, err = tx.ExecContext(r.Context(), "UPDATE users SET nickname=? WHERE id=?", v.Nickname, u.ID)
+		u.Nickname = v.Nickname
 	case "password":
 		if len(v.Password) < 12 || len(v.Password) > 72 {
 			fail(w, 400, "密码需 12–72 字节")
@@ -277,7 +283,7 @@ func (s *Server) accountAction(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if v.Action != "username" {
+	if v.Action != "username" && v.Action != "nickname" {
 		if _, err = tx.ExecContext(r.Context(), "DELETE FROM oauth_flows WHERE bind_user=? OR result_user=?", u.ID, u.ID); err == nil {
 			_, err = tx.ExecContext(r.Context(), "DELETE FROM account_verifications WHERE user_id=?", u.ID)
 		}

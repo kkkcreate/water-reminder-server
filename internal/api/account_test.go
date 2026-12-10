@@ -40,13 +40,24 @@ func TestAccountManagementIntegration(t *testing.T) {
 	}
 	register := func(email, username string) string {
 		call("POST", "/api/auth/email-code", "", map[string]string{"email": email, "purpose": "register"}, 200)
-		result := call("POST", "/api/auth/register", "", map[string]string{"email": email, "username": username, "password": "password-for-test-123", "code": mail.code(email, "register")}, 200)
+		result := call("POST", "/api/auth/register", "", map[string]string{"email": email, "username": username, "nickname": "初始昵称", "password": "password-for-test-123", "code": mail.code(email, "register")}, 200)
 		return result["token"].(string)
 	}
 	first := register("first@example.test", "first-user")
 	second := register("second@example.test", "second-user")
 	call("POST", "/api/me/account", first, map[string]string{"action": "username", "username": "SECOND-USER"}, 409)
-	call("POST", "/api/me/account", first, map[string]string{"action": "username", "username": "renamed-user"}, 200)
+	changed := call("POST", "/api/me/account", first, map[string]string{"action": "username", "username": "renamed-user"}, 200)
+	if changed["nickname"] != "初始昵称" {
+		t.Fatal("修改用户名影响昵称")
+	}
+	changed = call("POST", "/api/me/account", first, map[string]string{"action": "nickname", "nickname": "共同昵称"}, 200)
+	if changed["username"] != "renamed-user" {
+		t.Fatal("修改昵称影响用户名")
+	}
+	call("POST", "/api/me/account", second, map[string]string{"action": "nickname", "nickname": "共同昵称"}, 200)
+	call("POST", "/api/me/account", first, map[string]string{"action": "nickname", "nickname": " "}, 400)
+	call("POST", "/api/me/account", first, map[string]string{"action": "nickname", "nickname": strings.Repeat("字", 41)}, 400)
+	call("POST", "/api/auth/login", "", map[string]string{"email": "共同昵称", "password": "password-for-test-123"}, 401)
 	call("POST", "/api/auth/login", "", map[string]string{"email": "RENAMED-USER", "password": "password-for-test-123"}, 200)
 	call("POST", "/api/auth/login", "", map[string]string{"email": "first-user", "password": "password-for-test-123"}, 401)
 	call("POST", "/api/me/account", first, map[string]string{"action": "delete", "confirmation": "注销"}, 403)

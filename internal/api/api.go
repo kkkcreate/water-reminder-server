@@ -187,7 +187,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "数据库不可用")
 		return
 	}
-	respond(w, 200, map[string]any{"ok": true, "rememberLoginDays": 30, "version": "3.5.0"})
+	respond(w, 200, map[string]any{"ok": true, "rememberLoginDays": 30, "version": "3.5.1"})
 }
 func token(r *http.Request) string {
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
@@ -322,7 +322,9 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "用户名需 3–32 位字母、数字、点、短横线或下划线，user_ 前缀保留")
 			return
 		}
-		v.Nickname = v.Username
+		if v.Nickname == "" {
+			v.Nickname = v.Username
+		}
 	}
 	addr, e := mail.ParseAddress(v.Email)
 	if e != nil || addr.Address != v.Email || len(v.Email) > 254 || len(v.Password) < 12 || len(v.Password) > 72 || utf8.RuneCountInString(v.Nickname) < 1 || utf8.RuneCountInString(v.Nickname) > 40 {

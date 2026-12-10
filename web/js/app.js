@@ -40,7 +40,7 @@ function chart(data, large=false) {
 }
 function reminderText() {
   const r=state.runtime,s=state.settings;
-  if(r.web)return '';
+  if(r.web)return browserReminderText();
   if(!s.enabled)return '提醒已暂停';
   if(r.blocked)return '提醒已暂停';
   if(r.met)return '今日已达标';
@@ -51,7 +51,7 @@ function reminderText() {
 }
 function todayPage() {
   const a=amount(key()),g=goal(key()),p=Math.round(a/g*100),remaining=Math.max(0,g-a);
-  return `<div class="top-grid"><section class="card progress-card"><div class="card-heading"><h2>今日进度</h2><span class="pill">${a>=g?'今日已达标 ✓':'进行中'}</span></div><div class="progress-body"><div class="ring" style="--progress:${Math.min(100,p)}%"><div class="ring-inner"><span class="drop">◒</span><strong>${num(a)}</strong><small>/ ${g} ml 每日目标</small></div></div><div class="progress-copy"><strong>${p}<small>%</small></strong><p>${remaining?`剩余 ${num(remaining)} ml`:'已达标'}</p><button class="text-button" data-page="settings">调整每日目标 →</button></div></div></section><section class="card add-card"><div class="card-heading"><h2>添加饮水</h2><button class="text-button" data-page="settings">编辑快捷饮水量</button></div><div class="quick-buttons">${(state.settings.quickAmounts||[450,500]).map(n=>`<button data-add="${n}"><span>♧</span>${n} ml</button>`).join('')}</div><button class="primary wide" data-custom="${key()}">＋ 自定义饮水量</button></section></div><div class="reminder-strip" ${state.runtime.web?'hidden':''}><span class="reminder-icon">◷</span><strong id="reminder-status">${reminderText()}</strong><button class="text-button" data-page="settings">提醒设置 →</button></div><div class="bottom-grid"><section class="card chart-card"><div class="card-heading"><h2>近一周饮水</h2><button class="text-button" data-page="stats">查看趋势 ↗</button></div><div class="subtitle">过去 7 天</div>${chart(days(7))}</section><section class="card"><div class="card-heading"><h2>今日记录 <span class="subtitle">${state.records.filter(r=>r.day===key()).length} 次</span></h2><button class="text-button" data-custom="${key()}">＋ 添加</button></div>${records(key())}</section></div>`;
+  return `<div class="top-grid"><section class="card progress-card"><div class="card-heading"><h2>今日进度</h2><span class="pill">${a>=g?'今日已达标 ✓':'进行中'}</span></div><div class="progress-body"><div class="ring" style="--progress:${Math.min(100,p)}%"><div class="ring-inner"><span class="drop">◒</span><strong>${num(a)}</strong><small>/ ${g} ml 每日目标</small></div></div><div class="progress-copy"><strong>${p}<small>%</small></strong><p>${remaining?`剩余 ${num(remaining)} ml`:'已达标'}</p><button class="text-button" data-page="settings">调整每日目标 →</button></div></div></section><section class="card add-card"><div class="card-heading"><h2>添加饮水</h2><button class="text-button" data-page="settings">编辑快捷饮水量</button></div><div class="quick-buttons">${(state.settings.quickAmounts||[450,500]).map(n=>`<button data-add="${n}"><span>♧</span>${n} ml</button>`).join('')}</div><button class="primary wide" data-custom="${key()}">＋ 自定义饮水量</button></section></div><div class="reminder-strip"><span class="reminder-icon">◷</span><strong id="reminder-status">${reminderText()}</strong><button class="text-button" data-page="settings">提醒设置 →</button></div><div class="bottom-grid"><section class="card chart-card"><div class="card-heading"><h2>近一周饮水</h2><button class="text-button" data-page="stats">查看趋势 ↗</button></div><div class="subtitle">过去 7 天</div>${chart(days(7))}</section><section class="card"><div class="card-heading"><h2>今日记录 <span class="subtitle">${state.records.filter(r=>r.day===key()).length} 次</span></h2><button class="text-button" data-custom="${key()}">＋ 添加</button></div>${records(key())}</section></div>`;
 }
 function statsPage() {
   const data=days(period),tracked=data.filter(d=>d.goal!==null),sum=data.reduce((s,d)=>s+d.amount,0),met=tracked.filter(d=>d.amount>=d.goal).length;
@@ -77,7 +77,7 @@ function settingsPage() {
  '<section class="card setting-card"><h2>提醒设置</h2>'+row('定时提醒','<input aria-label="定时提醒" name="enabled" type="checkbox" '+(s.enabled?'checked':'')+'>')+
  row('提醒间隔','<div class="input-unit"><input aria-label="提醒间隔" name="interval" type="number" min="1" max="240" value="'+s.interval+'" required>分钟</div>')+
  row('提醒时段','<div class="inline"><input aria-label="开始时间" name="start" type="time" value="'+s.start+'" required><span>至</span><input aria-label="结束时间" name="end" type="time" value="'+s.end+'" required></div>')+
- row('提醒位置','<div class="inline"><select aria-label="提醒位置" id="placement" name="placement"><option value="center" '+(s.placement==='center'?'selected':'')+'>屏幕中间</option><option value="corner" '+(s.placement==='corner'?'selected':'')+'>右下角</option></select>'+(window.water.desktop?'<button type="button" class="secondary" id="preview">预览</button>':'')+'</div>')+
+ (window.water.desktop?row('提醒位置','<div class="inline"><select aria-label="提醒位置" id="placement" name="placement"><option value="center" '+(s.placement==='center'?'selected':'')+'>屏幕中间</option><option value="corner" '+(s.placement==='corner'?'selected':'')+'>右下角</option></select>'+(window.water.desktop?'<button type="button" class="secondary" id="preview">预览</button>':'')+'</div>'):row('浏览器通知',browserNotificationControls()))+
  row('达标后暂停提醒','<input aria-label="达标后暂停提醒" name="stopAtGoal" type="checkbox" '+(s.stopAtGoal?'checked':'')+'>')+'</section>'+
  '<section class="card setting-card"><h2>应用设置</h2>'+(window.water.desktop?row('自动更新','<input aria-label="自动更新" data-auto-update type="checkbox">')+row('开机启动','<input aria-label="开机启动" name="autoStart" type="checkbox" '+(s.autoStart?'checked':'')+'>')+row('关闭窗口时','<select aria-label="关闭窗口时" name="closeAction"><option value="tray" '+(s.closeAction!=='exit'?'selected':'')+'>最小化到托盘</option><option value="exit" '+(s.closeAction==='exit'?'selected':'')+'>直接退出</option></select>'):'')+
  row('数据备份','<div class="inline"><button type="button" class="secondary" id="export">导出备份</button><button type="button" class="secondary" id="import">导入备份</button></div>')+'</section></form>';
@@ -90,12 +90,13 @@ function bindSettings() {
  const save=()=>{
   if(!form.reportValidity())return;
   const f=new FormData(form);
-  const value={...state.settings,goal:Number(f.get('goal')),interval:Number(f.get('interval')),enabled:f.has('enabled'),start:f.get('start'),end:f.get('end'),placement:f.get('placement'),stopAtGoal:f.has('stopAtGoal'),autoStart:window.water.desktop?f.has('autoStart'):false,closeAction:f.get('closeAction')||state.settings.closeAction||'tray',quickAmounts:[Number(f.get('quick0')),Number(f.get('quick1'))]};
+  const value={...state.settings,goal:Number(f.get('goal')),interval:Number(f.get('interval')),enabled:f.has('enabled'),start:f.get('start'),end:f.get('end'),placement:f.get('placement')||state.settings.placement,stopAtGoal:f.has('stopAtGoal'),autoStart:window.water.desktop?f.has('autoStart'):false,closeAction:f.get('closeAction')||state.settings.closeAction||'tray',quickAmounts:[Number(f.get('quick0')),Number(f.get('quick1'))]};
   const signature=JSON.stringify(value);if(signature===lastValue)return;lastValue=signature;
   settingsSaveQueue=settingsSaveQueue.then(async()=>{try{state=await window.water.saveSettings(value);}catch(e){lastValue='';toast(e.message||String(e));}});
  };
  form.onchange=()=>{clearTimeout(saveTimer);save();};
  form.oninput=()=>{clearTimeout(saveTimer);saveTimer=setTimeout(()=>{if(form.checkValidity())save();},400);};
+ bindBrowserNotifications();
  if($('preview'))$('preview').onclick=()=>run(()=>window.water.preview($('placement').value));
  $('export').onclick=()=>run(()=>window.water.export());
  $('import').onclick=()=>run(async()=>{if(await window.water.import()){state=await window.water.getState();render();}});
@@ -131,6 +132,6 @@ window.water.subscribe(next=>{
   state=next;lastDay=key();if(changed&&page!=='settings')render();else if($('reminder-status'))$('reminder-status').textContent=reminderText();
 });
 document.querySelector('.brand').addEventListener('click',event=>{event.preventDefault();navigatePage('today');});
-run(async()=>{state=await window.water.getState();if(state.runtime.authNotice){page='account';syncPageUrl(true);}render();if(!state.runtime.smoke)startAutomaticUpdates();});
+run(async()=>{state=await window.water.getState();if(state.runtime.authNotice){page='account';syncPageUrl(true);}render();if(!state.runtime.smoke){startAutomaticUpdates();startBrowserNotifications();}});
 
 setInterval(()=>{if(state&&$("reminder-status"))$("reminder-status").textContent=reminderText();},1000);

@@ -3,7 +3,7 @@ function emailConnection(user){
 }
 function bindAccountManagement(){
  if(!state.account)return;
- for(const [id,action] of [['edit-username','username'],['edit-email','email'],['unlink-email','unlink_email'],['edit-password','password'],['delete-account','delete']])if($(id))$(id).onclick=()=>openAccountAction(action);
+ for(const [id,action] of [['edit-nickname','nickname'],['edit-username','username'],['edit-email','email'],['unlink-email','unlink_email'],['edit-password','password'],['delete-account','delete']])if($(id))$(id).onclick=()=>openAccountAction(action);
  if(!window.water.desktop){
   let saved;try{saved=JSON.parse(sessionStorage.getItem('qingyin-account-action'));}catch{}
   if(saved){sessionStorage.removeItem('qingyin-account-action');if(saved.userId===state.account.user.id)queueMicrotask(()=>openAccountAction(saved.action,!state.runtime.authNotice));}
@@ -16,15 +16,16 @@ function openAccountAction(action,verified=false){
  if((action==='unlink_email'&&!user.githubLogin)||(action==='unlink_github'&&!user.email)){toast('邮箱和 GitHub 至少需要保留一个');return;}
  $('account-dialog')?.remove();
  const dialog=document.createElement('dialog');dialog.id='account-dialog';dialog.className='account-dialog';document.body.append(dialog);
- const titles={username:'修改用户名',email:user.email?'更换邮箱':'绑定邮箱',password:user.hasPassword?'修改密码':'设置密码',unlink_email:'解绑邮箱',unlink_github:'解绑 GitHub',github:user.githubLogin?'更换 GitHub':'绑定 GitHub',delete:'注销账户'};
+ const titles={nickname:'修改昵称',username:'修改用户名',email:user.email?'更换邮箱':'绑定邮箱',password:user.hasPassword?'修改密码':'设置密码',unlink_email:'解绑邮箱',unlink_github:'解绑 GitHub',github:user.githubLogin?'更换 GitHub':'绑定 GitHub',delete:'注销账户'};
  if(!titles[action]){dialog.remove();return;}
- const needsVerification=action!=='username'&&!verified;
+ const needsVerification=!['username','nickname'].includes(action)&&!verified;
  let method=user.hasPassword?'password':user.email?'code':'github';
  function draw(){
   let fields='';
   if(needsVerification){
    fields=`<p class="muted">验证当前账户身份</p>${method==='password'?'<label>当前密码<input name="password" type="password" autocomplete="current-password" required></label>':method==='code'?`<label>绑定邮箱<input value="${esc(user.email)}" readonly></label><label>验证码<div class="inline"><input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required><button type="button" class="secondary" id="account-send-code">发送验证码</button></div></label>`:''}<div class="verification-methods">${user.hasPassword&&method!=='password'?'<button type="button" class="text-button" data-verify-method="password">使用密码验证</button>':''}${user.email&&method!=='code'?'<button type="button" class="text-button" data-verify-method="code">使用邮箱验证</button>':''}${user.githubLogin?'<button type="button" class="github-button" id="account-github-verify">'+githubMark()+'使用 GitHub 验证</button>':''}</div>`;
-  }else if(action==='username')fields=`<label>用户名<input name="username" value="${esc(user.username||'')}" minlength="3" maxlength="32" autocomplete="username" required></label>`;
+  }else if(action==='nickname')fields=`<label>昵称<input name="nickname" value="${esc(user.nickname)}" maxlength="40" autocomplete="nickname" required></label>`;
+  else if(action==='username')fields=`<label>用户名<input name="username" value="${esc(user.username||'')}" minlength="3" maxlength="32" autocomplete="username" required></label>`;
   else if(action==='email')fields='<label>新邮箱<input name="email" type="email" autocomplete="email" maxlength="254" required></label><label>邮箱验证码<div class="inline"><input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required><button type="button" class="secondary" id="account-send-code">发送验证码</button></div></label>';
   else if(action==='password')fields='<label>新密码<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="72" required></label><label>确认密码<input name="confirmPassword" type="password" autocomplete="new-password" minlength="12" maxlength="72" required></label>';
   else if(action==='delete')fields='<p class="delete-warning">账户、饮水记录、目标、头像和绑定信息将永久删除，其他设备的登录也会失效。此设备的本地记录会一并清空。</p><label>输入“注销”确认<input name="confirmation" autocomplete="off" required></label>';
