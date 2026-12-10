@@ -2,14 +2,14 @@ function githubMark(){return "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" wi
 let githubProviders,githubProviderRequest,githubPending=false,githubAttempt=0;
 async function bindGithub(){
  const container=$('github-auth');if(!container)return;
- if(state.account?.user.githubLogin){container.innerHTML=`<div class="github-linked">GitHub <strong>${esc(state.account.user.githubLogin)}</strong><span>已绑定</span></div>`;return;}
+ if(state.account?.user.githubLogin){container.innerHTML=githubConnection(state.account.user.githubLogin);return;}
  try{
   githubProviderRequest ||= window.water.cloud('providers').finally(()=>{githubProviderRequest=null;});
   githubProviders = await githubProviderRequest;
   if(!container.isConnected)return;
   if(!githubProviders.github){container.replaceChildren();return;}
   const bind=!!state.account;
-  container.innerHTML=`<div class="github-login"><button type="button" class="github-button" id="github-login" ${githubPending?'disabled':''}>${githubMark()}<span>${githubPending?'等待浏览器授权…':bind?'绑定 GitHub':'使用 GitHub 登录'}</span></button>${githubPending?'<button type="button" class="text-button" id="github-cancel">取消</button>':''}<p id="github-error" role="status"></p></div>${bind?'':'<div class="auth-divider"><span>或使用邮箱</span></div>'}`;
+  container.innerHTML=bind?githubConnection():`<div class="github-login"><button type="button" class="github-button" id="github-login" ${githubPending?'disabled':''}>${githubMark()}<span>${githubPending?'等待浏览器授权…':bind?'绑定 GitHub':'使用 GitHub 登录'}</span></button>${githubPending?'<button type="button" class="text-button" id="github-cancel">取消</button>':''}<p id="github-error" role="status"></p></div>${bind?'':'<div class="auth-divider"><span>或使用邮箱</span></div>'}`;
   if($('github-cancel'))$('github-cancel').onclick=()=>{githubAttempt++;githubPending=false;window.water.cloud('github_cancel').catch(()=>{});bindGithub();};
   $('github-login').onclick=async()=>{
    const attempt=++githubAttempt;githubPending=true;bindGithub();
@@ -35,3 +35,6 @@ async function bindGithub(){
 window.addEventListener('focus',()=>{if(!githubPending)bindGithub();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!githubPending)bindGithub();});
 setInterval(()=>{if(!document.hidden&&!githubPending)bindGithub();},30000);
+function githubConnection(login=''){
+ return `<h3>关联账户</h3><div class="connection-row"><span class="connection-icon">${githubMark()}</span><div class="connection-identity"><strong>GitHub</strong><span>${login?esc(login):'未绑定'}</span></div><div class="connection-actions">${login?'<span class="connection-status">已绑定</span>':`<button type="button" class="secondary" id="github-login" ${githubPending?'disabled':''}>${githubPending?'等待授权…':'绑定'}</button>${githubPending?'<button type="button" class="text-button" id="github-cancel">取消</button>':''}`}</div></div>${login?'':'<p id="github-error" class="connection-error" role="status"></p>'}`;
+}
