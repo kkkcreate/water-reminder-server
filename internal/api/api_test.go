@@ -118,6 +118,15 @@ func TestMultiuserIntegration(t *testing.T) {
 	call("POST", "/api/auth/register", "", credentials("first@example.test", "correct-password-123", "000000"), 400)
 	a := register("first@example.test")
 	b := register("second@example.test")
+	wrongAccount := httptest.NewRequest("POST", "/api/migrations/local", strings.NewReader(`{}`))
+	wrongAccount.Header.Set("Authorization", "Bearer "+a)
+	wrongAccount.Header.Set("X-Qingyin-Request", "1")
+	wrongAccount.Header.Set("X-Qingyin-Account", "99999999")
+	blocked := httptest.NewRecorder()
+	handler.ServeHTTP(blocked, wrongAccount)
+	if blocked.Code != 409 {
+		t.Fatal("跨标签页账户变更后应拒绝写入")
+	}
 	call("PUT", "/api/me/avatar", "", map[string]string{"image": testAvatar()}, 401)
 	call("PUT", "/api/me/avatar", a, map[string]string{"image": "data:image/png;base64,YWJj"}, 400)
 	avatarReply := call("PUT", "/api/me/avatar", a, map[string]string{"image": testAvatar()}, 200)

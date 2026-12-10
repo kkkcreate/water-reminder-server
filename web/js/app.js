@@ -91,6 +91,7 @@ function render() {
   $('header-date').textContent=new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'});
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
   $('content').innerHTML=({today:todayPage,stats:statsPage,calendar:calendarPage,settings:settingsPage,account:accountPage,leaderboard:leaderboardPage})[page]();
+  if($('web-account')){$('web-account').hidden=window.water.desktop;$('web-account').textContent=state.account?state.account.user.nickname:'本机 · 登录同步';}
   bindCloudPage();
   if(page==='settings')bindSettings();
 }
@@ -112,6 +113,6 @@ window.water.subscribe(next=>{
   const changed=state && (JSON.stringify(next.records)!==JSON.stringify(state.records)||JSON.stringify(next.settings)!==JSON.stringify(state.settings)||JSON.stringify(next.account)!==JSON.stringify(state.account)||next.localRecords!==state.localRecords||lastDay!==key());
   state=next;lastDay=key();if(changed&&page!=='settings')render();else if($('reminder-status'))$('reminder-status').textContent=reminderText();
 });
-run(async()=>{state=await window.water.getState();if((!window.water.desktop&&!state.account)||state.runtime.authNotice)page='account';render();});
+run(async()=>{state=await window.water.getState();if(state.runtime.authNotice)page='account';render();});
 
 setInterval(()=>{if(state&&$("reminder-status"))$("reminder-status").textContent=reminderText();},1000);

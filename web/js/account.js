@@ -8,7 +8,7 @@ function volume(n){return n>=1000?`${(n/1000).toLocaleString('zh-CN',{maximumFra
 function accountPage(){
  if(!state.account)return authPage();
  const {user}=state.account,total=state.records.reduce((n,r)=>n+r.amount,0),recordDays=new Set(state.records.map(r=>r.day)).size;
- return `<div class="account-layout"><section class="card account-profile"><div class="profile-heading">${avatarMarkup(user,true)}<div><h2>${esc(user.nickname)}</h2><p class="muted">${esc(user.email)}</p></div></div><input hidden type="file" id="avatar-file" accept="image/jpeg,image/png"><div class="inline"><button class="secondary" id="upload-avatar">更换头像</button><button class="secondary" id="logout">退出登录</button></div></section><div class="account-columns"><section class="card account-data"><h2>数据管理</h2><div class="setting-row"><label>云端数据</label><button class="primary" id="sync-now">立即同步</button></div>${window.water.desktop?'<div id="migration-actions"></div>':''}<div class="setting-row"><label>导入备份</label><button class="secondary" id="migrate-file">选择文件</button></div><div class="setting-row"><label>导出账户数据</label><button class="secondary" id="account-export">导出 JSON</button></div><div class="account-metrics"><div><span>累计饮水</span><strong>${volume(total)}</strong></div><div><span>饮水记录</span><strong>${num(state.records.length)}<small> 条</small></strong></div><div><span>记录天数</span><strong>${num(recordDays)}<small> 天</small></strong></div><div><span>每日目标</span><strong>${volume(state.settings.goal)}</strong></div></div></section><section class="card account-trend"><h2>近一周饮水</h2>${chart(days(7))}</section></div></div>`;
+ return `<div class="account-layout"><section class="card account-profile"><div class="profile-heading">${avatarMarkup(user,true)}<div><h2>${esc(user.nickname)}</h2><p class="muted">${esc(user.email)}</p></div></div><input hidden type="file" id="avatar-file" accept="image/jpeg,image/png"><div class="inline"><button class="secondary" id="upload-avatar">更换头像</button><button class="secondary" id="logout">退出登录</button></div></section><div class="account-columns"><section class="card account-data"><h2>数据管理</h2><div class="setting-row"><label>云端数据</label><button class="primary" id="sync-now">立即同步</button></div><div id="migration-actions"></div><div class="setting-row"><label>导入备份</label><button class="secondary" id="migrate-file">选择文件</button></div><div class="setting-row"><label>导出账户数据</label><button class="secondary" id="account-export">导出 JSON</button></div><div class="account-metrics"><div><span>累计饮水</span><strong>${volume(total)}</strong></div><div><span>饮水记录</span><strong>${num(state.records.length)}<small> 条</small></strong></div><div><span>记录天数</span><strong>${num(recordDays)}<small> 天</small></strong></div><div><span>每日目标</span><strong>${volume(state.settings.goal)}</strong></div></div></section><section class="card account-trend"><h2>近一周饮水</h2>${chart(days(7))}</section></div></div>`;
 }
 function leaderboardPage(){
  if(!state.account)return '<section class="card empty"><button class="primary" data-page="account">登录</button></section>';
@@ -42,7 +42,7 @@ async function checkMigration(){
   const next=await window.water.cloud('migration_preview');
   if(!container.isConnected)return;
   state=next;
-  container.innerHTML=next.localRecords>0?`<div class="setting-row"><label>本机待迁移记录</label><button class="secondary" id="migrate-local">迁移 ${next.localRecords} 条记录</button></div>`:'';
+  container.innerHTML=next.localRecords>0?`<div class="setting-row"><label>本机待同步记录</label><button class="secondary" id="migrate-local">${window.water.desktop?'迁移':'同步'} ${next.localRecords} 条记录</button></div>`:'';
   if($('migrate-local'))$('migrate-local').onclick=()=>run(async()=>{
    const button=$('migrate-local');button.disabled=true;
    try{await window.water.cloud('migrate_local');state=await window.water.getState();render();}finally{button.disabled=false;}
@@ -54,7 +54,7 @@ function bindCloudPage(){
  if(page!=='account')return;
  bindAuth();
  if($('logout'))$('logout').onclick=()=>run(async()=>{state=await window.water.cloud('logout');render();});
- if($('sync-now'))$('sync-now').onclick=()=>run(async()=>{state=await window.water.cloud('refresh');render();});
+ if($('sync-now'))$('sync-now').onclick=()=>run(async()=>{state=await window.water.cloud(window.water.desktop?'refresh':'sync');render();});
  if($('migrate-file'))$('migrate-file').onclick=()=>run(async()=>{if(await window.water.import()){state=await window.water.getState();render();}});
  if($('account-export'))$('account-export').onclick=()=>run(()=>window.water.export());
  if($('upload-avatar')){

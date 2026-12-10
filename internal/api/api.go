@@ -164,7 +164,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "数据库不可用")
 		return
 	}
-	respond(w, 200, map[string]any{"ok": true, "rememberLoginDays": 30, "version": "3.2.0"})
+	respond(w, 200, map[string]any{"ok": true, "rememberLoginDays": 30, "version": "3.2.1"})
 }
 func token(r *http.Request) string {
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
@@ -192,6 +192,10 @@ func (s *Server) auth(next http.Handler) http.Handler {
 				return
 			}
 			fail(w, 401, "登录已失效，请重新登录")
+			return
+		}
+		if expected := r.Header.Get("X-Qingyin-Account"); expected != "" && expected != strconv.FormatUint(u.ID, 10) {
+			fail(w, 409, "登录账户已变更，请刷新后重试")
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey{}, u)))

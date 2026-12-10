@@ -212,3 +212,9 @@ docker compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysqldump -uqingyin
 设置新增 `closeAction`（`tray` 或 `exit`）及 `quickAmounts`（两个 1–5000 的整数）。旧版备份缺失字段时默认使用 `tray` 和 `[450,500]`。
 
 网页移除说明性提示并改为自动保存设置，使用内容摘要标识静态资源，避免升级后继续使用旧的 JS/CSS。`GET /api/health` 返回 `version: "3.2.0"` 可确认服务器已经更新。
+
+## v3.2.1 网页免登录与同步
+
+网页未登录时直接进入今日饮水，使用 IndexedDB 持久保存本机记录、目标及偏好设置，支持备份导入导出。登录后可在账户页同步本机记录，按 ID 去重；退出后回到本机数据。同步沿用 `/api/migrations/local`，空账户首次导入继承本机设置，已有云端数据的目标保留云端值。
+
+写操作可携带 `X-Qingyin-Account` 账户 ID，服务端会核对当前会话，避免多标签页切换账户后误写数据。健康接口版本为 `3.2.1`。无需新增数据库迁移。
