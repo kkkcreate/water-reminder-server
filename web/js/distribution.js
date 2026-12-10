@@ -14,36 +14,14 @@ function listenForUpdates(){
  if(releaseListening||!window.water.desktop)return;releaseListening=true;
  window.water.onUpdateProgress(d=>{releaseState.downloaded=d.downloaded;releaseState.total=d.total||0;if($('update-bar')){if(d.total){$('update-bar').max=d.total;$('update-bar').value=d.downloaded;}$('update-percent').textContent=d.total?Math.min(100,Math.floor(d.downloaded/d.total*100))+'%':fileSize(d.downloaded);}}).catch(()=>{releaseListening=false;});
 }
-async function checkRelease({automatic=false}={}){
- if(releaseState.busy)return false;if(releaseState.ready||$('update-dialog'))return true;
+async function checkRelease(){
+ if(releaseState.busy)return false;if(releaseState.ready)return true;
  releaseState.busy=true;releaseState.error='';renderRelease();
  try{
   if(window.water.desktop){const status=await window.water.updateStatus();releaseState.currentVersion=status.currentVersion;const result=await window.water.checkUpdate();Object.assign(releaseState,result);}
   else{const response=await fetch('/api/releases/desktop',{signal:AbortSignal.timeout(20000)});const data=await response.json();if(!response.ok)throw Error(data.error||'版本服务暂不可用');if(!/^\d+\.\d+\.\d+$/.test(data.version)||data.url!==`https://github.com/kkkcreate/water-reminder/releases/download/v${data.version}/qingyin-${data.version}-windows-x64.msi`)throw Error('安装包来源无效');releaseState.latest=data;}
   releaseState.checkedAt=new Date().toLocaleString('zh-CN');return true;
- }catch(e){releaseState.error=e.message||String(e);return false;}finally{releaseState.busy=false;renderRelease();if(window.water.desktop&&!releaseState.error&&releaseState.available)offerUpdate({automatic});}
-}
-let updatePromptTimer;
-function updatePostponed(version){
- try{const saved=JSON.parse(localStorage.getItem('qingyin-update-postponed'));return saved?.version===version&&saved.until>Date.now();}catch{return false;}
-}
-function offerUpdate({automatic=false}={}){
- const d=releaseState;
- if(!window.water.desktop||!d.available||!d.latest||d.ready||d.busy||$('update-dialog'))return;
- if(automatic&&(!d.automatic||updatePostponed(d.latest.version)))return;
- // 自动检查不打断正在编辑的对话框，稍后再显示同一个版本的更新内容。
- if(document.querySelector('dialog[open]')||(automatic&&document.hidden)){
-  clearTimeout(updatePromptTimer);updatePromptTimer=setTimeout(()=>offerUpdate({automatic}),5000);return;
- }
- const notes=String(d.latest.notes||'').slice(0,12000).split(/\r?\n/).map(line=>line.trim().replace(/^(?:#{1,6}\s+|[-*+]\s+|\d+\.\s+)/,'').replace(/\*\*(.*?)\*\*/g,'$1')).filter(Boolean);
- const dialog=document.createElement('dialog');dialog.id='update-dialog';dialog.className='update-dialog';dialog.setAttribute('aria-labelledby','update-dialog-title');
- dialog.innerHTML=`<div class="update-dialog-heading"><img src="assets/logo.png" width="40" height="40" alt=""><div><h2 id="update-dialog-title">发现新版本</h2><p>v${esc(d.currentVersion)} → v${esc(d.latest.version)}</p></div></div><section class="update-changes" aria-label="更新内容"><h3>更新内容</h3>${notes.length?`<ul>${notes.map(line=>`<li>${esc(line)}</li>`).join('')}</ul>`:'<p>此版本尚未提供更新说明。</p>'}</section><div class="dialog-actions"><button class="secondary" id="update-later" autofocus>稍后</button><button class="primary" id="update-download-confirm">下载更新</button></div>`;
- document.body.append(dialog);dialog.showModal();
- const close=()=>{dialog.close();dialog.remove();};
- const postpone=()=>{try{localStorage.setItem('qingyin-update-postponed',JSON.stringify({version:d.latest.version,until:Date.now()+24*60*60*1000}));}catch{}close();};
- $('update-later').onclick=postpone;
- dialog.addEventListener('cancel',event=>{event.preventDefault();postpone();});
- $('update-download-confirm').onclick=()=>{try{localStorage.removeItem('qingyin-update-postponed');}catch{}close();downloadRelease();};
+ }catch(e){releaseState.error=e.message||String(e);return false;}finally{releaseState.busy=false;renderRelease();}
 }
 async function downloadRelease(){
  if(releaseState.busy||releaseState.ready||!releaseState.available)return;
@@ -57,7 +35,8 @@ async function confirmUpdate(){
 }
 function showUpdateComplete(status){
  if(!status.updatedFrom||$('updated-dialog'))return;
- const dialog=document.createElement('dialog');dialog.id='updated-dialog';dialog.innerHTML=`<h2>更新完成</h2><p>轻饮已更新至 v${esc(status.currentVersion)}</p><div class="dialog-actions"><button class="primary" id="updated-dismiss">开始使用</button></div>`;document.body.append(dialog);dialog.showModal();
+ const notes=Array.isArray(status.releaseNotes)?status.releaseNotes.filter(note=>typeof note==='string'&&note.trim()):[];
+ const dialog=document.createElement('dialog');dialog.id='updated-dialog';dialog.className='update-dialog';dialog.setAttribute('aria-labelledby','updated-title');dialog.innerHTML=`<div class="update-dialog-heading"><img src="assets/logo.png" width="40" height="40" alt=""><div><h2 id="updated-title">更新完成</h2><p>轻饮已更新至 v${esc(status.currentVersion)}</p></div></div>${notes.length?`<section class="update-changes" aria-label="更新内容"><h3>本次更新</h3><ul>${notes.map(note=>`<li>${esc(note)}</li>`).join('')}</ul></section>`:''}<div class="dialog-actions"><button class="primary" id="updated-dismiss" autofocus>开始使用</button></div>`;document.body.append(dialog);dialog.showModal();
  $('updated-dismiss').onclick=async()=>{try{await window.water.acknowledgeUpdate();dialog.close();dialog.remove();}catch(e){toast(e.message||String(e));}};
  dialog.addEventListener('cancel',e=>{e.preventDefault();$('updated-dismiss').click();});
 }
@@ -74,7 +53,7 @@ async function initializeUpdatePreferences(){
 async function runAutomaticUpdate(force=false){
  if(!window.water.desktop||!releaseState.preferenceReady||!releaseState.automatic||releaseState.preferenceSaving||releaseState.ready||releaseState.busy||autoUpdateRunning||(!force&&Date.now()<nextAutoCheck))return;
  autoUpdateRunning=true;releaseStarted=true;
- try{await checkRelease({automatic:true});}
+ try{if(await checkRelease()){if(releaseState.automatic&&releaseState.available)await downloadRelease();}}
  finally{autoUpdateRunning=false;nextAutoCheck=Date.now()+(releaseState.error?60*60*1000:6*60*60*1000);}
 }
 async function startAutomaticUpdates(){
@@ -93,8 +72,8 @@ function bindDistribution(){
  renderUpdateStatus();
  document.querySelectorAll('[data-auto-update]').forEach(input=>{input.oninput=event=>event.stopPropagation();input.onchange=event=>{event.stopPropagation();setAutomaticUpdates(input.checked);};});
  if(page!=='download')return;
- $('check-update').onclick=()=>checkRelease();
- if($('download-update'))$('download-update').onclick=()=>offerUpdate();
+ $('check-update').onclick=checkRelease;
+ if($('download-update'))$('download-update').onclick=downloadRelease;
  if($('install-update'))$('install-update').onclick=confirmUpdate;
  listenForUpdates();
  if(!releaseStarted){releaseStarted=true;checkRelease();}
