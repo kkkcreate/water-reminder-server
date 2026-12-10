@@ -49,6 +49,7 @@ type bucket struct {
 }
 type Server struct {
 	githubExchange func(context.Context, githubConfig, string, string, string) (githubProfile, error)
+	githubAvatar   func(context.Context, string) (string, error)
 	releases       releaseCache
 	DB             *sql.DB
 	Cfg            Config
@@ -181,7 +182,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "数据库不可用")
 		return
 	}
-	respond(w, 200, map[string]any{"ok": true, "rememberLoginDays": 30, "version": "3.4.1"})
+	respond(w, 200, map[string]any{"ok": true, "rememberLoginDays": 30, "version": "3.4.2"})
 }
 func token(r *http.Request) string {
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {

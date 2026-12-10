@@ -30,9 +30,10 @@ type githubConfig struct {
 	Enabled  bool   `json:"enabled"`
 }
 type githubProfile struct {
-	ID    int64  `json:"id"`
-	Login string `json:"login"`
-	Name  string `json:"name"`
+	ID        int64  `json:"id"`
+	Login     string `json:"login"`
+	Name      string `json:"name"`
+	AvatarURL string `json:"avatar_url"`
 }
 
 func randomOAuth() (string, error) {
@@ -385,6 +386,9 @@ func (s *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 		profile, e = exchange(r.Context(), c, r.URL.Query().Get("code"), verifier, s.Cfg.Origin+"/api/auth/github/callback")
 		if e == nil {
 			user, e = s.githubUser(r.Context(), profile, bind)
+			if e == nil {
+				s.importGithubAvatar(r.Context(), user, profile.AvatarURL)
+			}
 		}
 	} else {
 		e = errors.New("授权未完成")

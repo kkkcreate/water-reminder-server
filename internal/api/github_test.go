@@ -44,12 +44,17 @@ func TestGithubFlowIntegration(t *testing.T) {
 		t.Fatal(e)
 	}
 	calls := 0
+	avatar, err := normalizeAvatar(testAvatar())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.githubAvatar = func(context.Context, string) (string, error) { return avatar, nil }
 	s.githubExchange = func(_ context.Context, _ githubConfig, code, verifier, callback string) (githubProfile, error) {
 		calls++
 		if code != "code" || verifier == "" || callback != s.Cfg.Origin+"/api/auth/github/callback" {
 			t.Fatal("兑换参数无效")
 		}
-		return githubProfile{ID: 123, Login: "tester", Name: "测试"}, nil
+		return githubProfile{ID: 123, Login: "tester", Name: "测试", AvatarURL: "https://avatars.githubusercontent.com/u/123"}, nil
 	}
 	call := func(handler http.HandlerFunc, method, path string, body any, cookie *http.Cookie, status int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -94,6 +99,9 @@ func TestGithubFlowIntegration(t *testing.T) {
 		Remembered bool
 	}
 	json.Unmarshal(finish.Body.Bytes(), &result)
+	if result.User.Avatar != avatar {
+		t.Fatal("GitHub 登录响应应包含导入的头像")
+	}
 	if result.User.Email != "" || result.User.GithubLogin != "tester" || result.User.Role != "user" || !result.Remembered || len(result.Token) != 64 {
 		t.Fatal("无邮箱用户登录失败", finish.Body.String())
 	}
