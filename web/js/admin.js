@@ -4,15 +4,18 @@ const escapeHTML=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<
 const amount=value=>value>=1000?`${(value/1000).toLocaleString('zh-CN',{maximumFractionDigits:3})} L`:`${value} ml`;
 const date=value=>new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});
 const labels={disable:'禁用账户',enable:'恢复账户',logout:'强制退出',delete:'删除账户',github_config:'修改 GitHub 登录配置'};
-let user=null,view='users',page=1,generation=0,items=[],pending=null,busy=false,providerRequest;
+let user=null,view=adminViewFromUrl(),page=1,generation=0,items=[],pending=null,busy=false,providerRequest;
 
+function adminViewFromUrl(){const name=new URLSearchParams(location.search).get('view');return ['users','audit','github'].includes(name)?name:'users';}
+function selectView(next,push=true){view=next;page=1;if(push){const url=new URL(location.href);url.searchParams.set('view',view);if(url.href!==location.href)history.pushState(null,'',url);}document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));load();}
+window.addEventListener('popstate',()=>selectView(adminViewFromUrl(),false));
 function error(message=''){$('error').textContent=message;$('error').hidden=!message;}
 function loginPanel(message=''){
- user=null;generation++;items=[];pending=null;view='users';page=1;
+ user=null;generation++;items=[];pending=null;view=adminViewFromUrl();page=1;
  document.body.classList.add('auth-mode');$('title').textContent='管理员登录';$('admin-nav').hidden=true;
  $('workspace').hidden=true;$('identity').hidden=true;$('login-panel').hidden=false;
  $('results').replaceChildren();$('summary').replaceChildren();$('admin-email').textContent='';$('github-form').reset();$('login-form').elements.password.value='';
- document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view==='users'));
+ document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));
  loadLoginProviders();
  if($('confirm').open)$('confirm').close();error(message);
 }
@@ -26,7 +29,7 @@ async function request(path,method='GET',body){
 }
 function signedIn(next){
  if(next.role!=='admin'){loginPanel('该账户没有管理员权限');return false;}
- user=next;document.body.classList.remove('auth-mode');$('admin-nav').hidden=false;$('admin-github-login').hidden=true;$('login-panel').hidden=true;$('identity').hidden=false;$('workspace').hidden=false;$('admin-email').textContent=user.email;return true;
+ user=next;document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));document.body.classList.remove('auth-mode');$('admin-nav').hidden=false;$('admin-github-login').hidden=true;$('login-panel').hidden=true;$('identity').hidden=false;$('workspace').hidden=false;$('admin-email').textContent=user.email;return true;
 }
 function avatar(item){
  return /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(item.avatar||'')?`<img class="avatar" width="36" height="36" src="${item.avatar}" alt="">`:`<span class="avatar">${escapeHTML(Array.from(item.nickname||'轻')[0])}</span>`;
@@ -64,7 +67,7 @@ $('login-form').onsubmit=async event=>{
  catch(e){error(e.message||'登录失败');}finally{button.disabled=false;}
 };
 $('logout').onclick=async()=>{try{await request('/auth/logout','POST',{});loginPanel();}catch(e){if(e.status===401)loginPanel();else error(e.message);}};
-document.querySelectorAll('[data-view]').forEach(button=>button.onclick=()=>{view=button.dataset.view;page=1;document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b===button));load();});
+document.querySelectorAll('[data-view]').forEach(button=>button.onclick=()=>{selectView(button.dataset.view);});
 $('filters').onsubmit=event=>{event.preventDefault();page=1;load();};$('status').onchange=()=>{page=1;load();};$('refresh').onclick=load;
 $('previous').onclick=()=>{page--;load();};$('next').onclick=()=>{page++;load();};
 $('results').onclick=event=>{

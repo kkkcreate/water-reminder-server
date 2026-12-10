@@ -1,5 +1,20 @@
-let state, page = !window.__TAURI__ && new URLSearchParams(location.search).has('account') ? 'account' : (!window.__TAURI__ && new URLSearchParams(location.search).has('download') ? 'download' : 'today'), period = 7, selectedDay = key(), month = new Date(new Date().getFullYear(), new Date().getMonth(), 1), toastTimer;
+let state, page = pageFromUrl(), period = 7, selectedDay = key(), month = new Date(new Date().getFullYear(), new Date().getMonth(), 1), toastTimer;
 const $ = id => document.getElementById(id);
+function pageFromUrl(){
+ if(window.__TAURI__)return 'today';
+ const query=new URLSearchParams(location.search),name=query.get('page');
+ if(['today','stats','calendar','leaderboard','account','settings','download'].includes(name))return name;
+ return query.has('account')?'account':query.has('download')?'download':'today';
+}
+function syncPageUrl(replace=false){
+ if(window.water.desktop)return;
+ const url=new URL(location.href);url.searchParams.delete('account');url.searchParams.delete('download');url.searchParams.set('page',page);url.hash='';
+ if(page==='account'&&authMode!=='login')url.searchParams.set('auth',authMode);else url.searchParams.delete('auth');
+ if(url.href!==location.href)history[replace?'replaceState':'pushState'](null,'',url);
+}
+function navigatePage(next){page=next;syncPageUrl();render();}
+if(!window.__TAURI__)window.addEventListener('popstate',()=>{page=pageFromUrl();const mode=new URLSearchParams(location.search).get('auth');authMode=['register','reset_password'].includes(mode)?mode:'login';if(state)render();});
+
 function key(d = new Date()) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
 const amount = day => state.records.filter(r => r.day === day).reduce((s,r) => s + r.amount, 0);
 const goal = day => { const k = Object.keys(state.goals).filter(k => k <= day).sort().at(-1); return k ? state.goals[k] : null; };
@@ -100,7 +115,7 @@ function render() {
 
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b||b.disabled)return;
-  if(b.dataset.page){page=b.dataset.page;render();}
+  if(b.dataset.page)navigatePage(b.dataset.page);
   if(b.dataset.add)run(async()=>{state=await window.water.add(Number(b.dataset.add));render();});
   if(b.dataset.custom){$('record-date').value=b.dataset.custom;$('record-date').max=key();$('record-amount').value=450;$('add-dialog').showModal();$('record-amount').focus();$('record-amount').select();}
   if(b.dataset.remove)run(async()=>{state=await window.water.remove(b.dataset.remove);render();});
@@ -115,6 +130,7 @@ window.water.subscribe(next=>{
   const changed=state && (JSON.stringify(next.records)!==JSON.stringify(state.records)||JSON.stringify(next.settings)!==JSON.stringify(state.settings)||JSON.stringify(next.account)!==JSON.stringify(state.account)||next.localRecords!==state.localRecords||lastDay!==key());
   state=next;lastDay=key();if(changed&&page!=='settings')render();else if($('reminder-status'))$('reminder-status').textContent=reminderText();
 });
-run(async()=>{state=await window.water.getState();if(state.runtime.authNotice)page='account';render();});
+document.querySelector('.brand').addEventListener('click',event=>{event.preventDefault();navigatePage('today');});
+run(async()=>{state=await window.water.getState();if(state.runtime.authNotice){page='account';syncPageUrl(true);}render();});
 
 setInterval(()=>{if(state&&$("reminder-status"))$("reminder-status").textContent=reminderText();},1000);

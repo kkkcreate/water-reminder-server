@@ -5,7 +5,7 @@ function authPage() {
 
 function bindAuth() {
   bindGithub();
-  document.querySelectorAll('[data-auth-mode]').forEach(b=>b.onclick=()=>{authMode=b.dataset.authMode;render();});
+  document.querySelectorAll('[data-auth-mode]').forEach(b=>b.onclick=()=>{authMode=b.dataset.authMode;syncPageUrl(true);render();});
   if($('retry-login'))$('retry-login').onclick=()=>run(async()=>{state=await window.water.cloud('restore');render();});
   const form=$('auth-form');if(!form)return;
   if($('send-email-code'))$('send-email-code').onclick=async e=>{
@@ -26,7 +26,7 @@ function bindAuth() {
     form.querySelector('[type=submit]').disabled=true;$('auth-error').textContent='正在处理…';
     try{
       const result=await window.water.cloud(action,value);
-      if(action==='reset_password'){authMode='login';render();$('auth-error').textContent=result.message;}
+      if(action==='reset_password'){authMode='login';syncPageUrl(true);render();$('auth-error').textContent=result.message;}
       else{state=result;render();}
     }catch(error){if($('auth-error'))$('auth-error').textContent=error.message||String(error);}
     finally{form.querySelector('[type=submit]').disabled=false;}
