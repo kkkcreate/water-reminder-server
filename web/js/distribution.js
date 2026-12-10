@@ -2,7 +2,7 @@ let releaseState={automatic:true,preferenceReady:false,preferenceSaving:false,cu
 const fileSize=n=>`${(n/1024/1024).toFixed(1)} MB`;
 function distributionPage(){
  const d=releaseState,desktop=window.water.desktop,latest=d.latest;
- return `<section class="card distribution-card"><div class="distribution-heading"><span class="distribution-icon">↓</span><div><h2>轻饮${desktop?'':' · Windows 客户端'}</h2><p class="muted">Windows 10 / 11 · 64 位</p></div></div><div class="release-versions">${desktop?`<div><span>当前版本</span><strong>${d.currentVersion?'v'+esc(d.currentVersion):'—'}</strong></div>`:''}<div><span>最新版本</span><strong>${latest?'v'+esc(latest.version):'—'}</strong></div>${latest?`<div><span>发布日期</span><strong class="release-date">${new Date(latest.publishedAt).toLocaleDateString('zh-CN')}</strong></div>`:''}</div>${desktop?`<div class="setting-row automatic-update-row"><label for="automatic-updates">自动更新</label><input id="automatic-updates" data-auto-update type="checkbox" ${d.automatic?'checked':''} ${!d.preferenceReady||d.preferenceSaving?'disabled':''}></div>`:''}<div class="release-actions">${desktop?(d.ready?'<button class="primary" id="install-update">重启并更新</button>':d.available&&!d.error?`<button class="primary" id="download-update" ${d.busy?'disabled':''}>${d.busy?'正在下载…':'下载更新'}</button>`:''):(latest?`<a class="primary release-link" href="${esc(latest.url)}" rel="noopener noreferrer">下载 Windows 安装包 · ${fileSize(latest.size)}</a>`:'')}<button class="secondary" id="check-update" ${d.busy?'disabled':''}>${d.busy?'正在处理…':desktop?'检查更新':'刷新版本'}</button>${desktop&&latest&&!d.available&&!d.error?'<span class="release-status">当前版本无需更新</span>':''}</div><div id="update-progress" ${d.busy&&d.available?'':'hidden'}><progress id="update-bar" ${d.total?`value="${d.downloaded}" max="${d.total}"`:''}></progress><span id="update-percent">${d.total?Math.min(100,Math.floor(d.downloaded/d.total*100))+'%':'正在下载'}</span></div>${d.error?`<p class="release-error" role="alert">${esc(d.error)}</p>`:''}${d.checkedAt?`<p class="release-checked">上次检查：${esc(d.checkedAt)}</p>`:''}${latest?`<div class="release-notes"><h2>更新内容</h2><pre>${esc(latest.notes||'此版本暂无更新说明。')}</pre></div>`:''}</section>`;
+ return `<section class="card distribution-card"><div class="distribution-heading"><span class="distribution-icon">↓</span><div><h2>轻饮${desktop?'':' · Windows 客户端'}</h2><p class="muted">Windows 10 / 11 · 64 位</p></div></div><div class="release-versions">${desktop?`<div><span>当前版本</span><strong>${d.currentVersion?'v'+esc(d.currentVersion):'—'}</strong></div>`:''}<div><span>最新版本</span><strong>${latest?'v'+esc(latest.version):'—'}</strong></div>${latest?`<div><span>发布日期</span><strong class="release-date">${new Date(latest.publishedAt).toLocaleDateString('zh-CN')}</strong></div>`:''}</div>${desktop?`<div class="setting-row automatic-update-row"><label for="automatic-updates">自动更新</label><input id="automatic-updates" data-auto-update type="checkbox" ${d.automatic?'checked':''} ${!d.preferenceReady||d.preferenceSaving?'disabled':''}></div>`:''}<div class="release-actions">${desktop?(d.ready?'<button class="primary" id="install-update">重启并更新</button>':d.available&&!d.error?`<button class="primary" id="download-update" ${d.busy?'disabled':''}>${d.busy?'正在下载…':'下载更新'}</button>`:''):(latest?`<a class="primary release-link" href="${esc(latest.url)}" rel="noopener noreferrer">下载 Windows 安装包 · ${fileSize(latest.size)}</a>`:'')}<button class="secondary" id="check-update" ${d.busy?'disabled':''}>${d.busy?'正在处理…':desktop?'检查更新':'刷新版本'}</button>${desktop&&latest&&!d.available&&!d.error?'<span class="release-status">当前版本无需更新</span>':''}</div><div id="update-progress" ${d.busy&&d.available?'':'hidden'}><progress id="update-bar" ${d.total?`value="${d.downloaded}" max="${d.total}"`:''}></progress><span id="update-percent">${d.total?Math.min(100,Math.floor(d.downloaded/d.total*100))+'%':'正在下载'}</span></div>${d.error?`<p class="release-error" role="alert">${esc(d.error)}</p>`:''}${d.checkedAt?`<p class="release-checked">上次检查：${esc(d.checkedAt)}</p>`:''}</section>`;
 }
 function renderUpdateStatus(){
  const ready=$('update-ready');if(ready){ready.hidden=!window.water.desktop||!releaseState.ready;ready.onclick=confirmUpdate;}
@@ -28,17 +28,22 @@ async function downloadRelease(){
  releaseState.busy=true;releaseState.error='';releaseState.downloaded=0;releaseState.total=0;listenForUpdates();renderRelease();
  try{await window.water.downloadUpdate();releaseState.ready=true;}catch(e){releaseState.error=e.message||String(e);}finally{releaseState.busy=false;renderRelease();}
 }
-function confirmUpdate(){
- if(!releaseState.ready)return;
- if($('update-dialog'))$('update-dialog').remove();
- const dialog=document.createElement('dialog');dialog.id='update-dialog';dialog.innerHTML='<h2>重启并更新</h2><p>轻饮将关闭并完成更新，然后重新打开。饮水记录和账户数据会保留。</p><p id="install-error" class="dialog-error"></p><div class="dialog-actions"><button class="secondary" id="cancel-update">稍后</button><button class="primary" id="confirm-update">重启并更新</button></div>';document.body.append(dialog);dialog.showModal();
- $('cancel-update').onclick=()=>dialog.close();$('confirm-update').onclick=async()=>{const b=$('confirm-update');b.disabled=true;try{await window.water.installUpdate();}catch(e){$('install-error').textContent=e.message||String(e);b.disabled=false;}};
+async function confirmUpdate(){
+ if(!releaseState.ready||releaseState.busy)return;
+ releaseState.busy=true;renderRelease();
+ try{await window.water.installUpdate();}catch(e){releaseState.error=e.message||String(e);toast(releaseState.error);}finally{releaseState.busy=false;renderRelease();}
+}
+function showUpdateComplete(status){
+ if(!status.updatedFrom||$('updated-dialog'))return;
+ const dialog=document.createElement('dialog');dialog.id='updated-dialog';dialog.innerHTML=`<h2>更新完成</h2><p>轻饮已更新至 v${esc(status.currentVersion)}</p><div class="dialog-actions"><button class="primary" id="updated-dismiss">开始使用</button></div>`;document.body.append(dialog);dialog.showModal();
+ $('updated-dismiss').onclick=async()=>{try{await window.water.acknowledgeUpdate();dialog.close();dialog.remove();}catch(e){toast(e.message||String(e));}};
+ dialog.addEventListener('cancel',e=>{e.preventDefault();$('updated-dismiss').click();});
 }
 let autoUpdatesStarted=false,autoUpdatesInitializing,autoUpdateRunning=false,nextAutoCheck=0;
 async function initializeUpdatePreferences(){
  if(releaseState.preferenceReady)return;
  autoUpdatesInitializing ||= (async()=>{
-  try{const status=await window.water.updateStatus();releaseState.currentVersion=status.currentVersion;releaseState.automatic=status.automatic!==false;if(status.settingsError){releaseState.error=status.settingsError;releaseState.automatic=false;}}
+  try{const status=await window.water.updateStatus();releaseState.currentVersion=status.currentVersion;showUpdateComplete(status);releaseState.automatic=status.automatic!==false;if(status.settingsError){releaseState.error=status.settingsError;releaseState.automatic=false;}}
   catch(e){releaseState.automatic=false;releaseState.error=e.message||String(e);}
   finally{releaseState.preferenceReady=true;renderRelease();}
  })();

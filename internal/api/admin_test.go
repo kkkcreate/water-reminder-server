@@ -178,7 +178,7 @@ func TestAdministratorIntegration(t *testing.T) {
 	if remaining != 0 {
 		t.Fatal("GitHub 绑定未删除")
 	}
-	// 首次绑定时账户可以尚未注册，但必须经正常邮箱验证流程创建。
+	// 管理员已固定到用户编号后，修改配置或注册其他邮箱不能转移权限。
 	newOwner := "new-owner@example.test"
 	newServer := New(db, Config{AdminEmail: newOwner, CodeKey: strings.Repeat("k", 32), Mailer: sender, WebDir: t.TempDir()})
 	h = newServer
@@ -186,7 +186,7 @@ func TestAdministratorIntegration(t *testing.T) {
 	registered := call("POST", "/api/auth/register", "", map[string]string{"email": newOwner, "nickname": "管理员", "password": "test-password-123", "code": sender.code(newOwner, "register")}, 200)
 	var result struct{ User User }
 	json.Unmarshal(registered, &result)
-	if result.User.Role != "admin" {
-		t.Fatal("验证邮箱后未关联管理员身份")
+	if result.User.Role != "user" {
+		t.Fatal("配置变更不应转移已有管理员身份")
 	}
 }

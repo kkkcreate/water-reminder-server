@@ -380,6 +380,9 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &v) {
 		return
 	}
+	if strings.TrimSpace(v.Email) == "" {
+		v.Email = v.Username
+	}
 	var u User
 	var hash []byte
 	e := s.DB.QueryRowContext(r.Context(), "SELECT u.id,COALESCE(u.email,''),u.nickname,u.password_hash,COALESCE(a.image,''),COALESCE(g.login,'') FROM users u LEFT JOIN user_avatars a ON a.user_id=u.id LEFT JOIN oauth_identities g ON g.user_id=u.id AND g.provider='github' LEFT JOIN account_profiles p ON p.user_id=u.id WHERE (u.email=? OR p.username=?) AND COALESCE(p.has_password,1)=1", strings.ToLower(strings.TrimSpace(v.Email)), strings.ToLower(strings.TrimSpace(v.Email))).Scan(&u.ID, &u.Email, &u.Nickname, &hash, &u.Avatar, &u.GithubLogin)

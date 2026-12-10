@@ -2,7 +2,7 @@ function githubMark(){return "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" wi
 let githubProviders,githubProviderRequest,githubPending=false,githubAttempt=0;
 async function bindGithub(){
  const container=$('github-auth');if(!container)return;
- if(state.account?.user.githubLogin){container.innerHTML=githubConnection(state.account.user.githubLogin);return;}
+ if(state.account){container.innerHTML=githubConnection(state.account.user.githubLogin||'');$('github-login').onclick=()=>openAccountAction('github');if($('github-unlink'))$('github-unlink').onclick=()=>openAccountAction('unlink_github');return;}
  try{
   githubProviderRequest ||= window.water.cloud('providers').finally(()=>{githubProviderRequest=null;});
   githubProviders = await githubProviderRequest;
@@ -36,5 +36,5 @@ window.addEventListener('focus',()=>{if(!githubPending)bindGithub();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!githubPending)bindGithub();});
 setInterval(()=>{if(!document.hidden&&!githubPending)bindGithub();},30000);
 function githubConnection(login=''){
- return `<h3>关联账户</h3><div class="connection-row"><span class="connection-icon">${githubMark()}</span><div class="connection-identity"><strong>GitHub</strong><span>${login?esc(login):'未绑定'}</span></div><div class="connection-actions">${login?'<span class="connection-status">已绑定</span>':`<button type="button" class="secondary" id="github-login" ${githubPending?'disabled':''}>${githubPending?'等待授权…':'绑定'}</button>${githubPending?'<button type="button" class="text-button" id="github-cancel">取消</button>':''}`}</div></div>${login?'':'<p id="github-error" class="connection-error" role="status"></p>'}`;
+ return `<div class="connection-row"><span class="connection-icon">${githubMark()}</span><div class="connection-identity"><strong>GitHub</strong><span>${login?esc(login):'未绑定'}</span></div><div class="connection-actions"><button type="button" class="secondary" id="github-login">${login?'更换':'绑定'}</button>${login?'<button type="button" class="text-button" id="github-unlink">解绑</button>':''}</div></div>`;
 }

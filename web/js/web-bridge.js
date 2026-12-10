@@ -130,11 +130,11 @@ if (!window.__TAURI__) {
     subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn);},
     cloud:(action,value={})=>serial(async()=>{
       if(action==='providers')return request('/auth/providers');
-      if(action==='github_start'){const result=await request('/auth/github/start','POST',{desktop:false,rememberMe:value.rememberMe!==false,bind:value.bind===true});const url=new URL(result.url);if(url.origin!=='https://github.com'||url.pathname!=='/login/oauth/authorize')throw Error('登录地址无效');location.assign(url.href);return {pending:true};}
+      if(action==='github_start'){const result=await request('/auth/github/start','POST',{desktop:false,rememberMe:value.rememberMe!==false,bind:value.bind===true,verify:value.verify===true});const url=new URL(result.url);if(url.origin!=='https://github.com'||url.pathname!=='/login/oauth/authorize')throw Error('登录地址无效');location.assign(url.href);return {pending:true};}
       if(action==='login'||action==='register'){
         authNotice='';
-        const {email,password,nickname='',code='',rememberMe=false}=value;
-        const result=await request(`/auth/${action}`,'POST',{email,password,nickname,code,...(rememberMe?{rememberMe:true}:{})});
+        const {email,password,username='',nickname='',code='',rememberMe=false}=value;
+        const result=await request(`/auth/${action}`,'POST',{email,password,username,nickname,code,...(rememberMe?{rememberMe:true}:{})});
         const data=validate(await request('/state'));
         local=await localTransaction();account={user:result.user,server:location.origin,remembered:result.remembered};current=data;channel?.postMessage('session');return publish();
       }
@@ -142,6 +142,8 @@ if (!window.__TAURI__) {
       if(action==='reset_password'){const {email,password,code}=value;return request('/auth/reset-password','POST',{email,password,code});}
       if(action==='logout'){await request('/auth/logout','POST',{});await useLocal();channel?.postMessage('session');return publish();}
       if(action==='restore'){await restore();return publish();}
+      if(action==='account_code'||action==='account_verify'){needAccount();return request(action==='account_code'?'/me/email-code':'/me/verify','POST',value);}
+      if(action==='account_action'){needAccount();const result=await request('/me/account','POST',value);if(result.deleted){local=await localTransaction(d=>Object.assign(d,fresh()));await useLocal();sessionStorage.removeItem('qingyin-account-action');channel?.postMessage('session');}else{account.user=result;channel?.postMessage('session');}return publish();}
       if(action==='avatar'){needAccount();account.user=await request('/me/avatar','PUT',value);return publish();}
       if(action==='refresh'||action==='migration_preview')return refresh();
       if(action==='sync'){await syncLocal();return snapshot();}
