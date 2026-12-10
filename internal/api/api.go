@@ -27,12 +27,14 @@ import (
 )
 
 type User struct {
+	Role     string `json:"role"`
 	ID       uint64 `json:"id"`
 	Email    string `json:"email"`
 	Nickname string `json:"nickname"`
 	Avatar   string `json:"avatar"`
 }
 type Config struct {
+	AdminEmail string
 	Mailer     mailer.Sender
 	CodeKey    string
 	TrustProxy bool
@@ -67,6 +69,9 @@ func New(db *sql.DB, c Config) http.Handler {
 	m.Handle("PUT /api/state", s.auth(http.HandlerFunc(s.save)))
 	m.Handle("POST /api/migrations/local", s.auth(http.HandlerFunc(s.migrate)))
 	m.Handle("GET /api/leaderboard", s.auth(http.HandlerFunc(s.leaderboard)))
+	m.Handle("GET /api/admin/users", s.admin(http.HandlerFunc(s.adminUsers)))
+	m.Handle("GET /api/admin/audit", s.admin(http.HandlerFunc(s.adminAudit)))
+	m.Handle("POST /api/admin/users/{id}/{action}", s.admin(http.HandlerFunc(s.adminAction)))
 	m.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "接口不存在") })
 	files := http.FileServer(http.Dir(c.WebDir))
 	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -164,7 +169,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "数据库不可用")
 		return
 	}
-	respond(w, 200, map[string]any{"ok": true, "rememberLoginDays": 30, "version": "3.2.1"})
+	respond(w, 200, map[string]any{"ok": true, "rememberLoginDays": 30, "version": "3.3.0"})
 }
 func token(r *http.Request) string {
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
@@ -184,7 +189,7 @@ func (s *Server) auth(next http.Handler) http.Handler {
 		}
 		hash := sha256.Sum256([]byte(raw))
 		var u User
-		e := s.DB.QueryRowContext(r.Context(), "SELECT u.id,u.email,u.nickname,COALESCE(a.image,'') FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN user_avatars a ON a.user_id=u.id WHERE token_hash=? AND expires_at>UTC_TIMESTAMP(6)", hash[:]).Scan(&u.ID, &u.Email, &u.Nickname, &u.Avatar)
+		e := s.DB.QueryRowContext(r.Context(), "SELECT u.id,u.email,u.nickname,COALESCE(a.image,'') FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN user_avatars a ON a.user_id=u.id LEFT JOIN account_controls c ON c.user_id=u.id WHERE token_hash=? AND expires_at>UTC_TIMESTAMP(6) AND COALESCE(c.disabled,0)=0", hash[:]).Scan(&u.ID, &u.Email, &u.Nickname, &u.Avatar)
 		if e != nil {
 			if !errors.Is(e, sql.ErrNoRows) {
 				log.Printf("session lookup: %v", e)
@@ -198,6 +203,7 @@ func (s *Server) auth(next http.Handler) http.Handler {
 			fail(w, 409, "登录账户已变更，请刷新后重试")
 			return
 		}
+		u.Role = s.role(u.Email)
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey{}, u)))
 	})
 }
@@ -225,6 +231,16 @@ func (s *Server) issue(w http.ResponseWriter, r *http.Request, u User, expectedH
 		fail(w, 401, "密码已更改，请重新登录")
 		return
 	}
+	var disabled bool
+	if e = tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM account_controls WHERE user_id=? AND disabled=1)", u.ID).Scan(&disabled); e != nil {
+		fail(w, 503, "账户验证暂不可用")
+		return
+	}
+	if disabled {
+		fail(w, 403, "账户已被禁用，请联系管理员")
+		return
+	}
+	u.Role = s.role(u.Email)
 	_, e = tx.ExecContext(r.Context(), "INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)", hash[:], u.ID, expires)
 	if e != nil {
 		fail(w, 500, "无法创建会话")

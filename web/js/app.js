@@ -1,4 +1,4 @@
-let state, page = 'today', period = 7, selectedDay = key(), month = new Date(new Date().getFullYear(), new Date().getMonth(), 1), toastTimer;
+let state, page = !window.__TAURI__ && new URLSearchParams(location.search).has('account') ? 'account' : 'today', period = 7, selectedDay = key(), month = new Date(new Date().getFullYear(), new Date().getMonth(), 1), toastTimer;
 const $ = id => document.getElementById(id);
 function key(d = new Date()) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
 const amount = day => state.records.filter(r => r.day === day).reduce((s,r) => s + r.amount, 0);

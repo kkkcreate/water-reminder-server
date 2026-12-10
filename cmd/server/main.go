@@ -53,10 +53,14 @@ func main() {
 		log.Fatal("EMAIL_CODE_KEY 至少 32 字符，请生成随机密钥")
 	}
 	var sender mailer.Sender
+	adminEmail, e := database.BootstrapAdministrator(ctx, db, env("ADMIN_EMAIL", os.Getenv("SMTP_FROM")))
+	if e != nil {
+		log.Fatalf("初始化管理员失败: %v", e)
+	}
 	if os.Getenv("SMTP_HOST") != "" {
 		sender = mailer.SMTP{Host: os.Getenv("SMTP_HOST"), Port: env("SMTP_PORT", "587"), Username: os.Getenv("SMTP_USERNAME"), Password: os.Getenv("SMTP_PASSWORD"), From: os.Getenv("SMTP_FROM"), ImplicitTLS: env("SMTP_TLS_MODE", "starttls") == "implicit"}
 	}
-	srv := &http.Server{Addr: env("LISTEN_ADDR", ":8080"), Handler: api.New(db, api.Config{Mailer: sender, CodeKey: os.Getenv("EMAIL_CODE_KEY"), TrustProxy: env("TRUST_PROXY", "false") == "true", Secure: env("COOKIE_SECURE", "true") != "false", Origin: env("PUBLIC_ORIGIN", "http://localhost:8080"), WebDir: env("WEB_DIR", "web")}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
+	srv := &http.Server{Addr: env("LISTEN_ADDR", ":8080"), Handler: api.New(db, api.Config{AdminEmail: adminEmail, Mailer: sender, CodeKey: os.Getenv("EMAIL_CODE_KEY"), TrustProxy: env("TRUST_PROXY", "false") == "true", Secure: env("COOKIE_SECURE", "true") != "false", Origin: env("PUBLIC_ORIGIN", "http://localhost:8080"), WebDir: env("WEB_DIR", "web")}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
 	go func() {
 		ticker := time.NewTicker(time.Hour)
 		defer ticker.Stop()

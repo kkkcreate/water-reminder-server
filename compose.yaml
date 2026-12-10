@@ -26,6 +26,7 @@ services:
       PUBLIC_ORIGIN: https://${DOMAIN:?请设置 DOMAIN}
       COOKIE_SECURE: "true"
       TRUST_PROXY: "true"
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       EMAIL_CODE_KEY: ${EMAIL_CODE_KEY:?请设置 EMAIL_CODE_KEY}
       SMTP_HOST: ${SMTP_HOST:?请设置 SMTP_HOST}
       SMTP_PORT: ${SMTP_PORT:-587}
