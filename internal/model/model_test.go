@@ -30,6 +30,9 @@ func TestLegacyAndValidation(t *testing.T) {
 	if e != nil || d.Revision != 0 {
 		t.Fatal(e)
 	}
+	if d.Settings.CloseAction != "tray" || len(d.Settings.QuickAmounts) != 2 || d.Settings.QuickAmounts[0] != 450 {
+		t.Fatal("旧设置默认值错误")
+	}
 	d.Records = append(d.Records, d.Records[0])
 	if Validate(d) == nil {
 		t.Fatal("应拒绝重复 ID")

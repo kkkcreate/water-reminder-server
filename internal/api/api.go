@@ -30,6 +30,7 @@ type User struct {
 	ID       uint64 `json:"id"`
 	Email    string `json:"email"`
 	Nickname string `json:"nickname"`
+	Avatar   string `json:"avatar"`
 }
 type Config struct {
 	Mailer     mailer.Sender
@@ -62,6 +63,7 @@ func New(db *sql.DB, c Config) http.Handler {
 	m.Handle("POST /api/auth/logout", s.auth(http.HandlerFunc(s.logout)))
 	m.Handle("GET /api/me", s.auth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { respond(w, 200, r.Context().Value(userKey{})) })))
 	m.Handle("GET /api/state", s.auth(http.HandlerFunc(s.state)))
+	m.Handle("PUT /api/me/avatar", s.auth(http.HandlerFunc(s.avatar)))
 	m.Handle("PUT /api/state", s.auth(http.HandlerFunc(s.save)))
 	m.Handle("POST /api/migrations/local", s.auth(http.HandlerFunc(s.migrate)))
 	m.Handle("GET /api/leaderboard", s.auth(http.HandlerFunc(s.leaderboard)))
@@ -76,6 +78,7 @@ func New(db *sql.DB, c Config) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		w.Header().Set("Cache-Control", "no-cache")
 		files.ServeHTTP(w, r)
 	})
 	return s.guard(m)
@@ -161,7 +164,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "数据库不可用")
 		return
 	}
-	respond(w, 200, map[string]any{"ok": true, "rememberLoginDays": 30})
+	respond(w, 200, map[string]any{"ok": true, "rememberLoginDays": 30, "version": "3.2.0"})
 }
 func token(r *http.Request) string {
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
@@ -181,7 +184,7 @@ func (s *Server) auth(next http.Handler) http.Handler {
 		}
 		hash := sha256.Sum256([]byte(raw))
 		var u User
-		e := s.DB.QueryRowContext(r.Context(), "SELECT u.id,u.email,u.nickname FROM sessions s JOIN users u ON u.id=s.user_id WHERE token_hash=? AND expires_at>UTC_TIMESTAMP(6)", hash[:]).Scan(&u.ID, &u.Email, &u.Nickname)
+		e := s.DB.QueryRowContext(r.Context(), "SELECT u.id,u.email,u.nickname,COALESCE(a.image,'') FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN user_avatars a ON a.user_id=u.id WHERE token_hash=? AND expires_at>UTC_TIMESTAMP(6)", hash[:]).Scan(&u.ID, &u.Email, &u.Nickname, &u.Avatar)
 		if e != nil {
 			if !errors.Is(e, sql.ErrNoRows) {
 				log.Printf("session lookup: %v", e)
@@ -296,7 +299,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "注册失败")
 		return
 	}
-	s.issue(w, r, User{uint64(id), v.Email, v.Nickname}, hash, v.RememberMe)
+	s.issue(w, r, User{ID: uint64(id), Email: v.Email, Nickname: v.Nickname}, hash, v.RememberMe)
 }
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if s.limited(r) {
@@ -309,7 +312,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	var u User
 	var hash []byte
-	e := s.DB.QueryRowContext(r.Context(), "SELECT id,email,nickname,password_hash FROM users WHERE email=?", strings.ToLower(strings.TrimSpace(v.Email))).Scan(&u.ID, &u.Email, &u.Nickname, &hash)
+	e := s.DB.QueryRowContext(r.Context(), "SELECT u.id,u.email,u.nickname,u.password_hash,COALESCE(a.image,'') FROM users u LEFT JOIN user_avatars a ON a.user_id=u.id WHERE u.email=?", strings.ToLower(strings.TrimSpace(v.Email))).Scan(&u.ID, &u.Email, &u.Nickname, &hash, &u.Avatar)
 	if e != nil {
 		hash = []byte("$2a$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW")
 	}
@@ -387,6 +390,7 @@ func (s *Server) leaderboard(w http.ResponseWriter, r *http.Request) {
 		UserID   uint64 `json:"userId"`
 		Nickname string `json:"nickname"`
 		Amount   int64  `json:"amount"`
+		Avatar   string `json:"avatar"`
 	}
 	tx, e := s.DB.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if e != nil {
@@ -399,7 +403,7 @@ func (s *Server) leaderboard(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "排行榜读取失败")
 		return
 	}
-	rows, e := tx.QueryContext(r.Context(), "SELECT RANK() OVER(ORDER BY total DESC),id,nickname,total FROM (SELECT u.id,u.nickname,COALESCE(SUM(r.amount),0) total FROM users u LEFT JOIN records r ON r.user_id=u.id AND r.day>=? AND r.day<? GROUP BY u.id,u.nickname) scores ORDER BY total DESC,id LIMIT ? OFFSET ?", from, to, size, (page-1)*size)
+	rows, e := tx.QueryContext(r.Context(), "SELECT RANK() OVER(ORDER BY total DESC),id,nickname,total,COALESCE(a.image,'') FROM (SELECT u.id,u.nickname,COALESCE(SUM(r.amount),0) total FROM users u LEFT JOIN records r ON r.user_id=u.id AND r.day>=? AND r.day<? GROUP BY u.id,u.nickname) scores LEFT JOIN user_avatars a ON a.user_id=scores.id ORDER BY total DESC,id LIMIT ? OFFSET ?", from, to, size, (page-1)*size)
 	if e != nil {
 		fail(w, 500, "排行榜读取失败")
 		return
@@ -407,7 +411,7 @@ func (s *Server) leaderboard(w http.ResponseWriter, r *http.Request) {
 	list := []row{}
 	for rows.Next() {
 		var x row
-		if e = rows.Scan(&x.Rank, &x.UserID, &x.Nickname, &x.Amount); e != nil {
+		if e = rows.Scan(&x.Rank, &x.UserID, &x.Nickname, &x.Amount, &x.Avatar); e != nil {
 			rows.Close()
 			fail(w, 500, "排行榜读取失败")
 			return

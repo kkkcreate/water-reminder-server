@@ -118,6 +118,22 @@ func TestMultiuserIntegration(t *testing.T) {
 	call("POST", "/api/auth/register", "", credentials("first@example.test", "correct-password-123", "000000"), 400)
 	a := register("first@example.test")
 	b := register("second@example.test")
+	call("PUT", "/api/me/avatar", "", map[string]string{"image": testAvatar()}, 401)
+	call("PUT", "/api/me/avatar", a, map[string]string{"image": "data:image/png;base64,YWJj"}, 400)
+	avatarReply := call("PUT", "/api/me/avatar", a, map[string]string{"image": testAvatar()}, 200)
+	var avatarUser User
+	json.Unmarshal(avatarReply, &avatarUser)
+	if avatarUser.Avatar == "" {
+		t.Fatal("头像未保存")
+	}
+	if !bytes.Contains(call("GET", "/api/me", a, nil, 200), []byte(avatarUser.Avatar)) {
+		t.Fatal("头像未持久化")
+	}
+	var otherUser User
+	json.Unmarshal(call("GET", "/api/me", b, nil, 200), &otherUser)
+	if otherUser.Avatar != "" {
+		t.Fatal("头像修改了其他账户")
+	}
 	call("POST", "/api/auth/email-code", "", map[string]string{"email": "first@example.test", "purpose": "register"}, 429)
 	call("POST", "/api/auth/register", "", credentials("first@example.test", "correct-password-123", mail.code("first@example.test", "register")), 400)
 	call("POST", "/api/auth/login", "", credentials("first@example.test", "incorrect-password", ""), 401)
@@ -125,9 +141,14 @@ func TestMultiuserIntegration(t *testing.T) {
 	var secondSession struct{ Token string }
 	json.Unmarshal(login, &secondSession)
 	d := state(a)
+	d.Settings.QuickAmounts = []int{300, 650}
+	d.Settings.CloseAction = "exit"
 	stale := d
 	d.Records = []model.Record{{ID: "today-450", Amount: 450, Day: model.Today(), At: time.Now().UTC().Format(time.RFC3339Nano)}}
 	call("PUT", "/api/state", a, d, 200)
+	if state(a).Settings.QuickAmounts[1] != 650 || state(a).Settings.CloseAction != "exit" {
+		t.Fatal("偏好未持久化")
+	}
 	call("PUT", "/api/state", a, stale, 409)
 	if len(state(b).Records) != 0 {
 		t.Fatal("账户数据泄漏")
@@ -164,6 +185,9 @@ func TestMultiuserIntegration(t *testing.T) {
 			Total int
 		}
 		json.Unmarshal(reply, &list)
+		if !bytes.Contains(reply, []byte(avatarUser.Avatar)) {
+			t.Fatal("排行榜缺少头像")
+		}
 		if list.Total != 2 || len(list.Items) != 2 || list.Items[0].Amount != 450 || list.Items[0].Rank != 1 || list.Items[1].Rank != 1 {
 			t.Fatalf("排行榜错误 %s", reply)
 		}

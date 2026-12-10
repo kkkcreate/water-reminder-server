@@ -2,7 +2,7 @@ if (!window.__TAURI__) {
   let current, account = null;
   const listeners = new Set();
   const dayKey = () => new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Shanghai'}).format(new Date());
-  const fresh = () => ({version:1, revision:0, settings:{goal:2000,interval:60,enabled:true,placement:'center',start:'08:00',end:'22:00',stopAtGoal:true,autoStart:false},goals:{[dayKey()]:2000},records:[]});
+  const fresh = () => ({version:1, revision:0, settings:{goal:2000,interval:60,enabled:true,placement:'center',start:'08:00',end:'22:00',stopAtGoal:true,autoStart:false,closeAction:'tray',quickAmounts:[450,500]},goals:{[dayKey()]:2000},records:[]});
   const snapshot = () => ({...structuredClone(current || fresh()), account, localRecords:0, runtime:{packaged:false,web:true,active:false,blocked:false,met:false,displayMonitor:'web'}});
   const publish = () => { const s=snapshot(); listeners.forEach(fn=>fn(s)); return s; };
   async function request(path, method='GET', body) {
@@ -17,7 +17,7 @@ if (!window.__TAURI__) {
     return data;
   }
   const needAccount = () => { if(!account) throw new Error('请先在「账户与同步」页面注册或登录'); };
-  async function refresh() { needAccount(); current=await request('/state');return publish(); }
+  async function refresh() { needAccount(); account.user=await request('/me');current=await request('/state');return publish(); }
   let busy=false;
   async function mutate(fn) {
     needAccount();
@@ -59,7 +59,7 @@ if (!window.__TAURI__) {
       d.records.push({id:crypto.randomUUID(),amount,day,at:new Date().toISOString()});
     }),
     remove:id=>mutate(d=>{d.records=d.records.filter(r=>r.id!==id);}),
-    saveSettings:value=>mutate(d=>{d.settings={...value,autoStart:false};d.goals[dayKey()]=value.goal;}),
+    saveSettings:value=>mutate(d=>{if(d.settings.goal!==value.goal)d.goals[dayKey()]=value.goal;d.settings={...value,autoStart:false};}),
     preview:async()=>{throw new Error('系统置顶提醒需要 Windows 客户端，网页不提供系统弹窗');},
     export:async()=>{
       needAccount();const blob=new Blob([JSON.stringify(current,null,2)],{type:'application/json'});
@@ -78,6 +78,7 @@ if (!window.__TAURI__) {
       if(action==='logout'){
         await request('/auth/logout','POST',{});account=null;current=fresh();return publish();
       }
+      if(action==='avatar'){needAccount();account.user=await request('/me/avatar','PUT',value);return publish();}
       if(action==='refresh')return refresh();
       if(action==='leaderboard'){needAccount();return request(`/leaderboard?period=${encodeURIComponent(value.period)}&page=${Number(value.page)||1}`);}
       throw new Error('操作不支持');

@@ -8,15 +8,28 @@ import (
 )
 
 type Settings struct {
-	Goal       int    `json:"goal"`
-	Interval   int    `json:"interval"`
-	Enabled    bool   `json:"enabled"`
-	Placement  string `json:"placement"`
-	Start      string `json:"start"`
-	End        string `json:"end"`
-	StopAtGoal bool   `json:"stopAtGoal"`
-	AutoStart  bool   `json:"autoStart"`
+	Goal         int    `json:"goal"`
+	Interval     int    `json:"interval"`
+	Enabled      bool   `json:"enabled"`
+	Placement    string `json:"placement"`
+	Start        string `json:"start"`
+	End          string `json:"end"`
+	StopAtGoal   bool   `json:"stopAtGoal"`
+	AutoStart    bool   `json:"autoStart"`
+	CloseAction  string `json:"closeAction"`
+	QuickAmounts []int  `json:"quickAmounts"`
 }
+
+func (s *Settings) UnmarshalJSON(b []byte) error {
+	type plain Settings
+	v := plain{CloseAction: "tray", QuickAmounts: []int{450, 500}}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*s = Settings(v)
+	return nil
+}
+
 type Record struct {
 	ID     string `json:"id"`
 	Amount int    `json:"amount"`
@@ -36,7 +49,7 @@ var zone = time.FixedZone("Asia/Shanghai", 8*3600)
 
 func Today() string { return time.Now().In(zone).Format("2006-01-02") }
 func Fresh() Data {
-	return Data{Version: 1, Settings: Settings{2000, 60, true, "center", "08:00", "22:00", true, false}, Goals: map[string]int{Today(): 2000}, Records: []Record{}}
+	return Data{Version: 1, Settings: Settings{2000, 60, true, "center", "08:00", "22:00", true, false, "tray", []int{450, 500}}, Goals: map[string]int{Today(): 2000}, Records: []Record{}}
 }
 func Date(s string) bool {
 	t, e := time.Parse("2006-01-02", s)
@@ -45,6 +58,14 @@ func Date(s string) bool {
 func Validate(d Data) error {
 	bad := errors.New("数据格式无效或超过范围")
 	s := d.Settings
+	if (s.CloseAction != "tray" && s.CloseAction != "exit") || len(s.QuickAmounts) != 2 {
+		return bad
+	}
+	for _, amount := range s.QuickAmounts {
+		if amount < 1 || amount > 5000 {
+			return bad
+		}
+	}
 	if d.Version != 1 || s.Goal < 100 || s.Goal > 10000 || s.Interval < 1 || s.Interval > 240 || (s.Placement != "center" && s.Placement != "corner") || len(d.Goals) == 0 || len(d.Goals) > 20000 || len(d.Records) > 100000 {
 		return bad
 	}

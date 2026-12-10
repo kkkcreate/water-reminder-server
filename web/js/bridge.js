@@ -29,6 +29,13 @@ window.addEventListener('DOMContentLoaded',async()=>{
    if(mode==='login'&&!form.elements.rememberMe?.checked)throw Error('30 天免登录未默认勾选');
    if(mode!=='login'&&form.elements.rememberMe)throw Error('免登录选项出现在非登录表单');
   }
+  const original=(await window.water.getState()).settings;
+  document.querySelector('nav [data-page="settings"]').click();
+  const quick=document.querySelector('[name="quick0"]');quick.value='320';quick.dispatchEvent(new Event('change',{bubbles:true}));
+  const closing=document.querySelector('[name="closeAction"]');closing.value='exit';closing.dispatchEvent(new Event('change',{bubbles:true}));
+  for(let i=0;i<40;i++){const saved=await window.water.getState();if(saved.settings.quickAmounts[0]===320&&saved.settings.closeAction==='exit')break;await sleep(100);}
+  const saved=await window.water.getState();if(saved.settings.quickAmounts[0]!==320||saved.settings.closeAction!=='exit')throw Error('即时设置保存失败');
+  await window.water.saveSettings(original);
   for(let i=0;i<40;i++){if((await window.water.getState()).runtime.displayMonitor==='ready')break;await sleep(250);}
   if((await window.water.getState()).runtime.displayMonitor!=='ready')throw Error('原生显示监听未就绪');
   await window.water.preview('center');await sleep(1000);await window.water.closePreview();

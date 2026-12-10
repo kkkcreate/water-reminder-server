@@ -202,3 +202,13 @@ docker compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysqldump -uqingyin
 恢复请先停止 app 并验证备份，向目标库导入；不要对现有生产数据盲目覆盖。升级前备份数据和 `.env`，执行 `git pull && docker compose up -d --build`。持久化数据在 Docker volumes，`docker compose down` 保留数据，带 `-v` 会删除数据库卷。
 
 目前没有管理用户的运营后台、修改绑定邮箱或注销账户界面；本仓库的「后台」指应用后端服务。不要向公网暴露数据库管理工具。
+
+## v3.2.0 升级
+
+先升级后端，再安装 v3.2.0 客户端。启动时自动创建 `user_avatars` 表，不需要手动执行 SQL，也不会重置现有用户或饮水记录。头像保存在 MySQL 中，随数据库备份保存。
+
+新增 `PUT /api/me/avatar`，请求为 `{ "image": "data:image/jpeg;base64,..." }`，需要当前登录身份及请求验证头。只接受 JPEG/PNG，校验尺寸及大小后重新编码为 128×128 JPEG。`/api/me`、登录响应及排行榜条目新增 `avatar` 字段。
+
+设置新增 `closeAction`（`tray` 或 `exit`）及 `quickAmounts`（两个 1–5000 的整数）。旧版备份缺失字段时默认使用 `tray` 和 `[450,500]`。
+
+网页移除说明性提示并改为自动保存设置，使用内容摘要标识静态资源，避免升级后继续使用旧的 JS/CSS。`GET /api/health` 返回 `version: "3.2.0"` 可确认服务器已经更新。
