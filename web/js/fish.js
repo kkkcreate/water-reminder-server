@@ -110,15 +110,15 @@
   step(delta,surface,reduced=false){
    const dt=Math.min(.04,Math.max(0,delta));this.surface=surface;
    const wasVisible=this.visible;
-   this.visible=surface<106;this.scale=clamp((124-surface)/48,.45,1);
+   this.visible=surface<106;this.scale=clamp((124-surface)/48,.45,1)*(this.sizeMultiplier||1);
    if(this.raining&&this.visible&&!wasVisible)this.nextJump=this.time+.2;
    if(!this.visible){this.enter('swim');this.nextJump=this.time+12;this.ripples=[];this.drops=[];return;}
    if(reduced){this.x=62;this.y=Math.max(87,surface+9);this.angle=0;this.turnRate=0;this.turnIntent=0;this.speed=14;this.vx=14;this.vy=0;this.beat=8;this.phase=0;this.enter('swim');this.ripples=[];this.drops=[];this.updateSpine(0,true);return;}
    this.time+=dt;this.modeTime+=dt;
    this.ripples=this.ripples.filter(r=>(r.age+=dt)<.9);
    this.drops=this.drops.filter(d=>{d.age+=dt;d.x+=d.vx*dt;d.y+=d.vy*dt;d.vy+=150*dt;return d.age<.6&&d.y<surface+1;});
-   const canJump=this.raining?surface>32&&surface<102:surface>36&&surface<78;
-   if(['prepare','burst'].includes(this.mode)&&(!canJump||this.modeTime>12)){
+   const canJump=this.jumpAllowed!==false&&(this.raining?surface>32&&surface<102:surface>36&&surface<78);
+   if(['prepare','burst'].includes(this.mode)&&(!canJump&&!(this.mode==='burst'&&this.noseExited)||this.modeTime>12)){
     this.enter('swim');this.nextJump=this.time+12;this.nextTurn=0;
    }
    if(this.mode==='jump'){
@@ -150,6 +150,7 @@
     if(this.mode==='swim'&&this.time>=this.nextJump&&canJump){
      this.enter('prepare');this.jumpDirection=this.x>62?-1:1;
      this.target=this.raining?{x:62-this.jumpDirection*12*this.scale,y:Math.min(103,surface+20*this.scale)}:{x:62-this.jumpDirection*15,y:surface+22};
+     if(this.jumpSide){this.jumpDirection=this.jumpSide;this.target={x:62+this.jumpSide*5,y:Math.min(100,surface+20*this.scale)};}
     }
     if(this.mode==='swim'&&(this.time>=this.nextTurn||Math.hypot(this.target.x-this.x,this.target.y-this.y)<8)){
      this.chooseTarget(surface);this.nextTurn=this.time+2.4+this.random()*3;this.cruiseSpeed=11+this.random()*9;
@@ -163,7 +164,7 @@
     }
     if(this.mode==='burst'){
      // 先在水下转向并摆尾加速，真正越过水面才切换为空中运动，不重设坐标。
-     desiredAngle=Math.atan2(-1,this.jumpDirection*.42);
+     desiredAngle=Math.atan2(-1,this.jumpDirection*(this.jumpSide ? .28 : .42));
      const aligned=Math.abs(wrap(desiredAngle-this.angle))<.3;
      desiredSpeed=aligned?clamp(64+(surface-40)*.4,64,78)*(this.raining?Math.sqrt(this.scale):1):10;
     }
@@ -176,6 +177,7 @@
       desiredAngle=Math.atan2(safeY-this.y,62-this.x);desiredSpeed=Math.min(desiredSpeed,this.raining?20:12);
      }
     }
+    if(this.avoid&&this.mode==='swim')({angle:desiredAngle,speed:desiredSpeed}=this.avoid(desiredAngle,desiredSpeed));
     this.steer(desiredAngle,desiredSpeed,dt,this.mode==='burst'?3.5:this.raining&&this.mode==='prepare'?4:2.8);
     this.x+=this.vx*dt;this.y+=this.vy*dt;
     if(this.mode==='swim'||this.mode==='prepare'){
@@ -239,10 +241,125 @@
    context.fillStyle='#304b38';for(const side of [-1,1]){const eye=offset(spine[2],side,2);context.beginPath();context.arc(eye.x,eye.y,.8,0,Math.PI*2);context.fill();}context.restore();
   }
  }
+ class FishSchool {
+  constructor(random=Math.random){this.random=random;this.fish=[];this.time=0;this.owner=null;this.preferred=0;this.raining=false;}
+  reset(){this.fish=[];this.owner=null;this.preferred=0;}
+  radius(fish){return 17*fish.scale;}
+  confine(fish,surface){
+   // 将整条鱼的包围圆留在水体中，为摆尾、转身和波面起伏预留空间。
+   const radius=60-this.radius(fish),minimum=Math.min(surface+(fish.recovering?5*fish.scale:this.radius(fish)+2),62+radius);
+   const distance=Math.hypot(fish.x-62,fish.y-62);
+   if(distance>radius){fish.x=62+(fish.x-62)*radius/distance;fish.y=62+(fish.y-62)*radius/distance;}
+   fish.y=clamp(fish.y,minimum,62+radius);
+   const width=Math.sqrt(Math.max(0,radius*radius-(fish.y-62)**2));
+   fish.x=clamp(fish.x,62-width,62+width);
+  }
+  spawn(index,surface,reduced){
+   const fish=new FishMotion(this.random),other=this.fish[0];
+   const side=other?(other.x<62?1:-1):-1;
+   fish.id=index;fish.sizeMultiplier=.8;fish.jumpSide=index===0?-1:1;fish.scale=clamp((124-surface)/48,.45,1)*fish.sizeMultiplier;
+   fish.x=62+side*20;fish.y=Math.max(87,surface+18);this.confine(fish,surface);
+   const end={x:fish.x,y:fish.y};
+   fish.angle=side>0?Math.PI:0;fish.phase=this.random()*Math.PI*2;
+   fish.entry=reduced?null:{side,startX:side>0?145:-21,end,age:0};
+   if(fish.entry)fish.x=fish.entry.startX;
+   fish.setRaining(this.raining);fish.jumpAllowed=false;fish.readyAt=this.time+4.5;
+   fish.avoid=(angle,speed)=>this.avoid(fish,angle,speed);
+   this.fish.push(fish);
+  }
+  avoid(fish,angle,speed){
+   const other=this.fish.find(item=>item!==fish);
+   if(!other)return {angle,speed};
+   if(this.owner===other){
+    // 跃水者保留中央起落空间，另一条鱼先游向侧下方，避免穿过落点。
+    const side=other.jumpDirection|| (other.x>62?-1:1);
+    const x=62-side*31,y=Math.min(101,Math.max(87,fish.surface+30));
+    angle=Math.atan2(y-fish.y,x-fish.x);speed=Math.min(speed,12);
+   }
+   const dx=fish.x-other.x,dy=fish.y-other.y,distance=Math.hypot(dx,dy)||.01;
+   const px=dx+(fish.vx-other.vx)*.65,py=dy+(fish.vy-other.vy)*.65;
+   const clearance=this.radius(fish)+this.radius(other)+8;
+   const threat=Math.max(clamp((clearance+14-distance)/22,0,1),clamp((clearance-Math.hypot(px,py))/18,0,1));
+   if(threat>0){
+    angle=Math.atan2(Math.sin(angle)+dy/distance*threat*3,Math.cos(angle)+dx/distance*threat*3);
+    speed*=1-threat*.65;
+   }
+   return {angle,speed};
+  }
+  enter(fish,dt,surface){
+   const entry=fish.entry,old={x:fish.x,y:fish.y},oldAngle=fish.angle;
+   entry.age+=dt;
+   const t=clamp(entry.age/3.2,0,1),p=ease(t);
+   fish.scale=clamp((124-surface)/48,.45,1)*fish.sizeMultiplier;fish.surface=surface;
+   const end={...entry.end,scale:fish.scale};this.confine(end,surface);
+   fish.x=entry.startX+(end.x-entry.startX)*p;
+   fish.y=end.y+Math.sin(Math.PI*t)*3;
+   const other=this.fish.find(item=>item!==fish);
+   if(other&&Math.hypot(fish.x-other.x,fish.y-other.y)<this.radius(fish)+this.radius(other)+3){
+    fish.x=old.x;fish.y=old.y;entry.age-=dt;
+   }
+   const dx=fish.x-old.x,dy=fish.y-old.y;
+   if(Math.hypot(dx,dy)>.001)fish.angle=wrap(oldAngle+clamp(wrap(Math.atan2(dy,dx)-oldAngle),-2.8*dt,2.8*dt));
+   fish.turnRate=dt?wrap(fish.angle-oldAngle)/dt:0;fish.turnIntent=fish.turnRate;
+   fish.speed=dt?Math.hypot(dx,dy)/dt:0;fish.vx=dt?dx/dt:0;fish.vy=dt?dy/dt:0;
+   fish.phase+=dt*(7+fish.speed*.18);fish.updateSpine(dt);
+   if(entry.age>=3.2){fish.entry=null;fish.nextTurn=0;fish.nextJump=fish.time+1.2;fish.readyAt=this.time+1.2;}
+  }
+  separate(surface){
+   if(this.fish.length<2)return;
+   const [a,b]=this.fish;
+   if(a.entry||b.entry)return;
+   // 提前转向负责自然避让；有限次约束求解兜住低帧率和快速水位变化，禁止轮廓相交。
+   for(let i=0;i<12;i++){
+    const dx=b.x-a.x,dy=b.y-a.y,distance=Math.hypot(dx,dy),minimum=this.radius(a)+this.radius(b)+1;
+    if(distance>=minimum-.0001)break;
+    const nx=distance?dx/distance:1,ny=distance?dy/distance:0,overlap=minimum-distance;
+    const aFree=a.mode==='swim',bFree=b.mode==='swim';
+    if(!aFree&&!bFree)break;
+    const share=aFree&&bFree ? .5 : 1;
+    if(aFree){a.x-=nx*overlap*share;a.y-=ny*overlap*share;this.confine(a,surface);}
+    if(bFree){b.x+=nx*overlap*share;b.y+=ny*overlap*share;this.confine(b,surface);}
+   }
+  }
+  step(delta,surface,progress,raining=false,reduced=false){
+   const dt=clamp(delta,0,.04);this.time+=dt;this.raining=raining&&progress<1&&!reduced;
+   // 同时满足显示进度与实际水深，不能用保存后的最终饮水量提前放入鱼。
+   const count=progress>=.5&&surface<=63?2:progress>=.2&&surface<=91?1:0;
+   if(this.fish.length>count){this.fish.length=count;if(!this.fish.includes(this.owner))this.owner=null;}
+   if(this.fish.length<count)this.spawn(this.fish.length,surface,reduced);
+   if(this.owner&&this.owner.mode==='swim'){this.preferred=1-this.owner.id;this.owner=null;}
+   const entering=this.fish.some(fish=>fish.entry);
+   if(!reduced&&!entering&&!this.owner){
+    const candidates=this.fish.filter(fish=>this.time>=fish.readyAt&&fish.time>=fish.nextJump);
+    this.owner=candidates.find(fish=>fish.id===this.preferred)||candidates[0]||null;
+   }
+   for(const fish of this.fish){
+    const oldMode=fish.mode;
+    fish.setRaining(this.raining);
+    fish.jumpAllowed=this.owner===fish&&!entering;
+    if(reduced){
+     fish.entry=null;fish.step(dt,surface,true);fish.x=this.fish.length===1?62:fish.id===0?42:82;
+     fish.y=Math.max(87,surface+18);this.confine(fish,surface);
+    }else if(fish.entry)this.enter(fish,dt,surface);
+    else{
+     fish.step(dt,surface);
+     if(fish.mode==='swim'){
+      // 雨停或刚入水时先自行向下游，不能立即把中心挪到巡游水深。
+      if(oldMode!=='swim')fish.recovering=true;
+      if(fish.y>=surface+this.radius(fish)+2)fish.recovering=false;
+      this.confine(fish,surface);
+     }
+    }
+   }
+   this.separate(surface);
+  }
+ }
  window.FishMotion=FishMotion;
+ window.FishSchool=FishSchool;
  const canvas=document.getElementById('fish-canvas');if(!canvas)return;
- const context=canvas.getContext('2d'),fish=new FishMotion(),motion=matchMedia('(prefers-reduced-motion: reduce)');
- window.addEventListener('water-rain',event=>fish.setRaining(event.detail.raining&&!motion.matches));
+ const context=canvas.getContext('2d'),school=new FishSchool(),motion=matchMedia('(prefers-reduced-motion: reduce)');
+ const entryCanvas=document.getElementById('fish-entry-canvas'),entryContext=entryCanvas.getContext('2d');
+ let generation;
  const water=document.querySelector('.water'),ball=document.getElementById('water-ball');
  let previous=0,frame;
  function draw(now){
@@ -251,10 +368,19 @@
   if(canvas.width!==Math.round(124*ratio)){canvas.width=Math.round(124*ratio);canvas.height=Math.round(124*ratio);}
   context.setTransform(ratio,0,0,ratio,0,0);context.clearRect(0,0,124,124);
   const surface=new DOMMatrixReadOnly(getComputedStyle(water).transform).m42;
-  fish.step(dt,surface,motion.matches);
-  if(fish.visible&&ball.dataset.empty!=='true'){
-   context.save();context.beginPath();context.arc(62,62,60,0,Math.PI*2);context.clip();fish.draw(context);context.restore();
-  }
+  if(generation!==ball.dataset.generation){generation=ball.dataset.generation;school.reset();}
+  school.step(dt,surface,Number(ball.dataset.progress)||0,ball.dataset.raining==='true',motion.matches);
+  ball.dataset.fishCount=String(school.fish.length);
+  context.save();context.beginPath();context.arc(62,62,60,0,Math.PI*2);context.clip();
+  for(const fish of school.fish)fish.draw(context);
+  context.restore();
+  if(entryCanvas.width!==Math.round(144*ratio)){entryCanvas.width=Math.round(144*ratio);entryCanvas.height=Math.round(144*ratio);}
+  entryContext.setTransform(ratio,0,0,ratio,0,0);entryContext.clearRect(0,0,144,144);
+  // 独立透明层只绘制球外的入场部分，保留球内读数层级与窗口拖拽命中区域。
+  entryContext.save();entryContext.beginPath();entryContext.rect(0,0,144,144);
+  entryContext.moveTo(132,72);entryContext.arc(72,72,60,0,Math.PI*2);entryContext.clip('evenodd');entryContext.translate(10,10);
+  for(const fish of school.fish)if(fish.entry)fish.draw(entryContext);
+  entryContext.restore();
   frame=requestAnimationFrame(draw);
  }
  function resume(){cancelAnimationFrame(frame);previous=0;if(!document.hidden)frame=requestAnimationFrame(draw);}
