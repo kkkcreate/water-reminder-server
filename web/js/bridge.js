@@ -2,6 +2,7 @@ if (window.__TAURI__) {
 const invoke = async (command, args) => { try { return await window.__TAURI__.core.invoke(command,args); } catch(e) { throw new Error(String(e)); } };
 window.water = {
  desktop: true,
+ floatingBallStatus:()=>invoke('floating_ball_status'),setFloatingBall:enabled=>invoke('set_floating_ball',{enabled}),
  updateStatus:()=>invoke('update_status'),acknowledgeUpdate:()=>invoke('acknowledge_update'),checkUpdate:()=>invoke('check_update'),downloadUpdate:()=>invoke('download_update'),installUpdate:()=>invoke('install_update'),
  setAutomaticUpdates:enabled=>invoke('set_automatic_updates',{enabled}),
  onUpdateProgress:async fn=>window.__TAURI__.event.listen('update-progress',event=>fn(event.payload)),
@@ -33,6 +34,8 @@ window.addEventListener('DOMContentLoaded',async()=>{
    if(mode==='login'&&!form.elements.rememberMe?.checked)throw Error('30 天免登录未默认勾选');
    if(mode!=='login'&&form.elements.rememberMe)throw Error('免登录选项出现在非登录表单');
   }
+  const originalBall=await window.water.floatingBallStatus();
+  for(const enabled of [true,false,originalBall]){await window.water.setFloatingBall(enabled);if(await window.water.floatingBallStatus()!==enabled)throw Error('悬浮球开关未保存');}
   const originalUpdate=(await window.water.updateStatus()).automatic;
   await window.water.setAutomaticUpdates(false);if((await window.water.updateStatus()).automatic!==false)throw Error('关闭自动更新未保存');
   await window.water.setAutomaticUpdates(true);if((await window.water.updateStatus()).automatic!==true)throw Error('开启自动更新未保存');
