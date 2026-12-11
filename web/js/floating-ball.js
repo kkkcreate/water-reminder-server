@@ -79,18 +79,30 @@
     for (const drop of drops) {
       if (drop.wait > 0) { drop.wait -= dt; continue; }
       drop.y += drop.speed * dt;
+      drop.x += drop.drift * dt;
       if (drop.y >= waveSurface(drop.x)) {
-        if (intensity > .1) splashes.push({x:drop.x, age:0});
-        drop.y = -8; drop.wait = (1 - intensity) * .45 + Math.random() * .18;
+        if (intensity > .1) splashes.push({x:drop.x, age:0, size:drop.size});
+        drop.x = 10 + Math.random() * 104; drop.y = -8;
+        drop.wait = (1 - intensity) * .45 + Math.random() * .08;
       }
-      context.strokeStyle = `rgba(120,173,144,${intensity * .95})`;
-      context.beginPath(); context.moveTo(drop.x, drop.y); context.lineTo(drop.x - .5, drop.y - 5); context.stroke();
+      // 尖细的上端收向饱满的下端，用弧面与浅绿色反光表现水滴厚度。
+      const x = drop.x, y = drop.y, width = 1.15 * drop.size, height = 6 * drop.size;
+      context.globalAlpha = intensity * drop.opacity; context.fillStyle = '#78ad90';
+      context.beginPath(); context.moveTo(x, y - height);
+      context.bezierCurveTo(x - width * .15, y - height * .55, x - width, y - height * .4, x - width, y - width);
+      context.bezierCurveTo(x - width, y + width / 3, x + width, y + width / 3, x + width, y - width);
+      context.bezierCurveTo(x + width, y - height * .4, x + width * .15, y - height * .55, x, y - height);
+      context.closePath(); context.fill();
+      context.strokeStyle = '#b4d6bf'; context.lineWidth = .35 * drop.size;
+      context.beginPath(); context.moveTo(x - width * .15, y - height * .5);
+      context.quadraticCurveTo(x - width * .65, y - height * .28, x - width * .4, y - width * .7); context.stroke();
     }
+    context.globalAlpha = 1; context.lineWidth = .8;
     splashes = splashes.filter(splash => (splash.age += dt) < .42);
     for (const splash of splashes) {
       const progress = splash.age / .42;
       context.strokeStyle = `rgba(120,173,144,${(1 - progress) * intensity * .9})`;
-      context.beginPath(); context.ellipse(splash.x, waveSurface(splash.x) + 1, 1 + progress * 4, .5 + progress, 0, 0, Math.PI * 2); context.stroke();
+      context.beginPath(); context.ellipse(splash.x, waveSurface(splash.x) + 1, (1 + progress * 4) * splash.size, .5 + progress, 0, 0, Math.PI * 2); context.stroke();
     }
   }
   function tick(now) {
@@ -107,7 +119,10 @@
   }
   function startEffects() {
     cancelAnimationFrame(frame); rainStarted = performance.now(); previous = 0;
-    drops = Array.from({length:22}, () => ({x:16 + Math.random() * 92, y:-8, speed:85 + Math.random() * 65, wait:Math.random() * .6}));
+    drops = Array.from({length:48}, () => {
+      const size = .65 + Math.random() * .8;
+      return {x:10 + Math.random() * 104, y:-8 - Math.random() * 16, size, opacity:.45 + size * .35, speed:65 + size * 55, drift:(Math.random() - .5) * 5, wait:Math.random() * .35};
+    });
     splashes = []; rain.hidden = motion.matches; setRain(!motion.matches);
     frame = requestAnimationFrame(tick);
   }
