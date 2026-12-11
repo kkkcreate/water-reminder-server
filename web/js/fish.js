@@ -352,12 +352,20 @@
     const {gap,nx,ny}=this.contact(a,b);
     if(gap>=.35)break;
     const overlap=.36-gap;
-    const movable=fish=>!fish.exit&&(fish.mode==='swim'||fish.mode==='prepare'||fish.mode==='burst'&&!fish.noseExited);
+    const movable=fish=>fish.exit||fish.mode==='swim'||fish.mode==='prepare'||fish.mode==='burst'&&!fish.noseExited;
     const aFree=movable(a),bFree=movable(b);
     if(!aFree&&!bFree)break;
     const share=aFree&&bFree ? .5 : 1;
-    if(aFree){a.x-=nx*overlap*share;a.y-=ny*overlap*share;this.confine(a,surface);}
-    if(bFree){b.x+=nx*overlap*share;b.y+=ny*overlap*share;this.confine(b,surface);}
+    const move=(fish,dx,dy)=>{
+     fish.x+=dx;fish.y+=dy;
+     if(fish.exit){
+      // 退场路线也参与让行，并延续修正后的曲线，避免下一帧又挤回同一位置。
+      for(const point of [fish.exit.start,fish.exit.control,fish.exit.end]){point.x+=dx;point.y+=dy;}
+      fish.exit.end.y=Math.max(144,fish.exit.end.y);
+     }else this.confine(fish,surface);
+    };
+    if(aFree)move(a,-nx*overlap*share,-ny*overlap*share);
+    if(bFree)move(b,nx*overlap*share,ny*overlap*share);
    }
   }
   step(delta,surface,progress,raining=false,reduced=false,draining=false){
