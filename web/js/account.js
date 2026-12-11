@@ -11,11 +11,11 @@ function accountPage(){
  const {user}=state.account;
  if(profileDraft.userId!==user.id)profileDraft={userId:user.id,values:{}};
 
-  const field=(name,label,help)=>`<form class="profile-field-form" data-profile-field="${name}"><label for="profile-${name}">${label}</label><input id="profile-${name}" name="${name}" value="${esc(profileDraft.values[name]??user[name]??'')}" ${name==='username'?'minlength="3" maxlength="32" pattern="[a-zA-Z0-9_][a-zA-Z0-9_.\\-]{2,31}" autocomplete="username"':'maxlength="40" autocomplete="nickname"'} required><p class="muted">${help}</p><p class="dialog-error" role="alert"></p><button class="secondary" type="submit" id="edit-${name}">保存${label}</button></form>`;
- const profile=`<div class="profile-editor"><div class="profile-fields">${field('nickname','昵称','显示在饮水排行和个人资料中。')}${field('username','用户名','可用于登录，支持 3–32 位字母、数字、下划线、点和短横线。')}</div><div class="profile-avatar-editor"><h3>头像</h3>${avatarMarkup(user,true)}<button class="secondary" id="upload-avatar">更换头像</button><p class="muted">JPG 或 PNG，最大 5 MB</p><input hidden type="file" id="avatar-file" accept="image/jpeg,image/png"></div></div>`;
+  const field=(name,label,help)=>`<form class="profile-field-form" data-profile-field="${name}"><label for="profile-${name}">${label}</label><div class="profile-field-control"><input id="profile-${name}" name="${name}" value="${esc(profileDraft.values[name]??user[name]??'')}" ${name==='username'?'minlength="3" maxlength="32" pattern="[a-zA-Z0-9_][a-zA-Z0-9_.\\-]{2,31}" autocomplete="username"':'maxlength="40" autocomplete="nickname"'} required><button class="secondary" type="submit" id="edit-${name}">保存</button></div><p class="muted">${help}</p><p class="dialog-error" role="alert"></p></form>`;
+ const profile=`<div class="profile-editor"><div class="profile-fields">${field('nickname','昵称','显示在饮水排行和个人资料中。')}${field('username','用户名','可用于登录，支持 3–32 位字母、数字、下划线、点和短横线。')}</div><div class="profile-avatar-editor"><h3>头像</h3>${avatarEditorMarkup(user)}<p class="muted">JPG 或 PNG，最大 5 MB</p><input hidden type="file" id="avatar-file" accept="image/jpeg,image/png"></div></div>`;
  const security=`<p class="muted user-settings-description">管理登录轻饮的方式。邮箱与 GitHub 至少需要保留一个。</p><div class="account-connections">${emailConnection(user)}<div id="github-auth"></div><div class="connection-row"><span class="connection-icon" aria-hidden="true">＊</span><div class="connection-identity"><strong>登录密码</strong><span>${user.hasPassword?'已设置':'未设置'}</span></div>${user.role!=='admin'?`<div class="connection-actions"><button class="secondary" id="edit-password">${user.hasPassword?'修改':'设置'}</button></div>`:''}</div></div>`;
- const management=user.role==='admin'?'<p class="muted">管理员账户不能在此注销，邮箱和密码由管理员维护。</p>':'<section class="account-danger-zone"><div><h3>注销账户</h3><p class="muted">永久删除账户及饮水数据。此操作无法撤销，请先在数据同步页面导出备份。</p></div><button class="secondary" id="delete-account">注销账户</button></section>';
- return `<section class="user-settings account-profile"><div class="user-settings-content"><section class="user-settings-section"><h2 class="user-settings-title">个人资料</h2>${profile}</section><section class="user-settings-section"><h2 class="user-settings-title">登录方式</h2>${security}</section><section class="user-settings-section"><h2 class="user-settings-title">账户管理</h2>${management}${!window.water.desktop&&user.role==='admin'?'<a class="secondary admin-entry" href="/admin.html">用户管理</a>':''}</section></div></section>`;
+ const management=user.role==='admin'?'<p class="muted">管理员账户不能在此注销，邮箱和密码由管理员维护。</p>':'<div class="account-danger-zone"><p class="muted">永久删除账户及饮水数据。此操作无法撤销，请先在数据同步页面导出备份。</p><button class="secondary" id="delete-account">注销账户</button></div>';
+ return `<section class="user-settings account-profile"><div class="user-settings-content"><section class="user-settings-section"><h2 class="user-settings-title">个人资料</h2>${profile}</section><section class="user-settings-section"><h2 class="user-settings-title">登录方式</h2>${security}</section><section class="user-settings-section"><h2 class="user-settings-title ${user.role==='admin'?'':'account-delete-title'}">${user.role==='admin'?'账户管理':'注销账户'}</h2>${management}${!window.water.desktop&&user.role==='admin'?'<a class="secondary admin-entry" href="/admin.html">用户管理</a>':''}</section></div></section>`;
 }
 
 function bindUserSettings(){
@@ -81,10 +81,7 @@ function bindCloudPage(){
  if($('sync-now'))$('sync-now').onclick=()=>run(async()=>{state=await window.water.cloud(window.water.desktop?'refresh':'sync');render();});
  if($('migrate-file'))$('migrate-file').onclick=()=>run(async()=>{if(await window.water.import()){state=await window.water.getState();render();}});
  if($('account-export'))$('account-export').onclick=()=>run(()=>window.water.export());
- if($('upload-avatar')){
-  $('upload-avatar').onclick=()=>$('avatar-file').click();
-  $('avatar-file').onchange=e=>run(async()=>{const file=e.target.files[0];if(!file)return;const button=$('upload-avatar');button.disabled=true;try{const image=await prepareAvatar(file);state=await window.water.cloud('avatar',{image});render();}finally{button.disabled=false;}});
- }
+ if(page==='account'&&state.account)bindAvatarEditor();
  if(page==='sync')checkMigration();
 }
 let refreshingCloud=false;
