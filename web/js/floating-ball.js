@@ -26,13 +26,12 @@
     caption.textContent = ratio >= 1 ? '今日已达标' : '今日饮水';
     ball.setAttribute('aria-valuenow', String(Math.min(100, percent)));
     ball.setAttribute('aria-valuetext', `${amount} / ${goal} 毫升，${percent}%`);
-    ball.title = `今日 ${amount} / ${goal} ml · 按住拖动 · 在偏好设置中关闭`;
   }
   const api = window.__TAURI__;
   if (!api) return;
   ball.addEventListener('pointerdown', event => {
     if (event.button !== 0) return;
-    api.window.getCurrentWindow().startDragging().catch(() => { ball.title = '拖动失败，请重试'; });
+    api.window.getCurrentWindow().startDragging().catch(error => { console.warn('悬浮球拖动失败', error); });
   });
   async function initialize() {
     let received = false;
