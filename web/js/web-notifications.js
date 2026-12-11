@@ -18,7 +18,8 @@ async function showBrowserNotification(test=false){
  if(!browserNotificationsEnabled()||Notification.permission!=='granted')return;
  const registration=await notificationRegistration();
  if(!browserNotificationsEnabled()||Notification.permission!=='granted')return;
- await registration.showNotification(test?'轻饮 · 测试通知':'轻饮 · 该喝水了',{body:test?'浏览器通知已开启。':'喝一杯水，休息一下。',icon:'/assets/logo.png',badge:'/assets/logo.png',tag:'qingyin-water-reminder',silent:true,data:{url:'/?page=today'}});
+ // 每条通知独立保留，避免同一标识导致后续测试仅静默替换已有通知。
+ await registration.showNotification(test?'轻饮 · 测试通知':'轻饮 · 该喝水了',{body:test?'浏览器通知已开启。':'喝一杯水，休息一下。',icon:'/assets/logo.png',badge:'/assets/logo.png',tag:`qingyin-water-reminder-${crypto.randomUUID()}`,silent:true,requireInteraction:true,actions:[{action:'dismiss',title:'关闭'}],data:{url:'/?page=today',source:'qingyin-water-reminder'}});
 }
 function reminderDatabase(){
  if(!webNotifications.database)webNotifications.database=new Promise((resolve,reject)=>{const open=indexedDB.open('qingyin-reminders',1);open.onupgradeneeded=()=>open.result.createObjectStore('schedule');open.onerror=()=>reject(Error('无法保存通知设置'));open.onsuccess=()=>resolve(open.result);}).catch(e=>{webNotifications.database=null;throw e;});
@@ -59,7 +60,7 @@ function bindBrowserNotifications(){
   button.disabled=true;
   try{
    if(browserNotificationsEnabled()&&Notification.permission==='granted'){
-    localStorage.setItem('qingyin-notifications','false');const registration=await navigator.serviceWorker.getRegistration();for(const n of await registration?.getNotifications({tag:'qingyin-water-reminder'})||[])n.close();
+    localStorage.setItem('qingyin-notifications','false');const registration=await navigator.serviceWorker.getRegistration();for(const n of await registration?.getNotifications()||[])if(n.tag==='qingyin-water-reminder'||n.data?.source==='qingyin-water-reminder')n.close();
    }else{
     const permission=Notification.permission==='default'?await Notification.requestPermission():Notification.permission;
     if(permission!=='granted')throw Error('请在浏览器地址栏的网站设置中允许通知');
