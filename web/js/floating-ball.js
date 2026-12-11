@@ -8,7 +8,7 @@
   const context = rain.getContext('2d');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   let state, displayedAmount = 0, displayedGoal = 2000, saving = false, animation, frame, rainStarted = 0, previous = 0, errorUntil = 0;
-  let drops = [], splashes = [], raining = false, pointer, dragUntil = 0, stateKey, introUntil = 0, introPending = false;
+  let drops = [], splashes = [], raining = false, pointer, dragUntil = 0, stateKey, introUntil = 0, introPending = false, saveSerial = 0;
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
   const ease = t => t * t * (3 - 2 * t);
   const interpolate = (from, to, tangent, t) => from + (to - from) * ease(t) + tangent * t * (1 - t) ** 2;
@@ -59,7 +59,16 @@
     state = next;
     const value = summary(next);
     stateKey = value.key;
-    if (oldKey && value.key !== oldKey) { introPending = false; stopEffects(); ball.dataset.generation = value.key; paint(value.amount, value.goal); return; }
+    if (oldKey && value.key !== oldKey) {
+      const fromLevel = new DOMMatrixReadOnly(getComputedStyle(water).transform).m42 / 124 * 100;
+      const ratio = displayedGoal > 0 ? displayedAmount / displayedGoal : 0;
+      introPending = false; saveSerial++; saving = false; stopEffects();
+      // 不同账户的目标可能不同，保留画面中的比例，再过渡到新账户的后台快照。
+      displayedAmount = ratio * value.goal; displayedGoal = value.goal;
+      if (motion.matches || document.hidden) { paint(value.amount, value.goal); return; }
+      beginFill(value, fromLevel, value.amount < displayedAmount ? 'drain' : 'sync');
+      startEffects('sync'); return;
+    }
     if (first && value.amount > 0 && !motion.matches) introPending = true;
     if (introPending) { if (document.hidden) paint(0, value.goal, 100); else startIntro(value); return; }
     // 原生窗口每秒广播状态；保存响应和重复广播不能让水位提前跳到终点。
@@ -177,21 +186,25 @@
   }
   const api = window.__TAURI__;
   if (!api) return;
+  document.addEventListener('contextmenu', event => event.preventDefault());
   async function addDrink() {
     if (!state || saving || animation && animation.mode !== 'drain' && performance.now() >= introUntil || performance.now() < dragUntil) return;
     const origin = summary(state).key;
+    const request = ++saveSerial;
     const alreadyFull = displayedAmount >= displayedGoal;
     const rainWasActive = raining;
     saving = true; errorUntil = 0; ball.setAttribute('aria-busy', 'true'); caption.textContent = '正在记录';
     if (!alreadyFull) startEffects();
     try {
       const next = await api.core.invoke('add_floating_ball_water', {expectedAccount:state.account?.user.id ?? null});
+      if (request !== saveSerial) return;
       saving = false;
       if (summary(state).key !== origin || summary(next).key !== origin) { stopEffects(); const current = summary(state); paint(current.amount, current.goal); return; }
       state = next; const target = summary(next);
       if (alreadyFull && target.amount >= target.goal || motion.matches || document.hidden) { stopEffects(); paint(target.amount, target.goal); return; }
       beginFill(target, new DOMMatrixReadOnly(getComputedStyle(water).transform).m42 / 124 * 100, target.amount < displayedAmount ? 'drain' : 'fill');
     } catch (error) {
+      if (request !== saveSerial) return;
       saving = false; errorUntil = performance.now() + 3000;
       if (animation && (animation.mode === 'drain' || performance.now() < introUntil)) {
         if (!rainWasActive) { setRain(false); rain.hidden = true; drops = []; splashes = []; }

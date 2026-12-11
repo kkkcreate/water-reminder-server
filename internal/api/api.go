@@ -187,7 +187,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "数据库不可用")
 		return
 	}
-	respond(w, 200, map[string]any{"ok": true, "rememberLoginDays": 30, "version": "3.9.1"})
+	respond(w, 200, map[string]any{"ok": true, "rememberLoginDays": 30, "version": "3.9.2"})
 }
 func token(r *http.Request) string {
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {

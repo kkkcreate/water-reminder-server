@@ -106,9 +106,10 @@
   steer(angle,speed,dt,agility=2.8){
    const desired=clamp(wrap(angle-this.angle)*2.9,-agility,agility);
    this.turnIntent=desired;
-   this.turnRate+=(desired-this.turnRate)*(1-Math.exp(-dt*5));
+   const cruising=this.avoid&&(this.mode==='swim'||this.mode==='prepare');
+   this.turnRate+=cruising?clamp(desired-this.turnRate,-6*dt,6*dt):(desired-this.turnRate)*(1-Math.exp(-dt*5));
    this.angle=wrap(this.angle+this.turnRate*dt);
-   this.speed+=(speed-this.speed)*(1-Math.exp(-dt*2.8));
+   this.speed+=cruising?clamp(speed-this.speed,-8*dt,8*dt):(speed-this.speed)*(1-Math.exp(-dt*2.8));
    this.vx=Math.cos(this.angle)*this.speed;this.vy=Math.sin(this.angle)*this.speed;
   }
   step(delta,surface,reduced=false){
@@ -183,10 +184,10 @@
      }
     }
     if(this.draining){desiredAngle=Math.atan2(Math.max(0,106-this.y),(62-this.x)*.2);desiredSpeed=this.y>102?5:18;}
-    if(this.avoid&&this.mode==='swim')({angle:desiredAngle,speed:desiredSpeed}=this.avoid(desiredAngle,desiredSpeed));
+    if(this.avoid&&(this.mode==='swim'||this.mode==='prepare'))({angle:desiredAngle,speed:desiredSpeed}=this.avoid(desiredAngle,desiredSpeed));
     this.steer(desiredAngle,desiredSpeed,dt,this.mode==='burst'?3.5:this.raining&&this.mode==='prepare'?4:2.8);
     this.x+=this.vx*dt;this.y+=this.vy*dt;
-    if(this.mode==='swim'||this.mode==='prepare'){
+    if((this.mode==='swim'||this.mode==='prepare')&&!this.avoid){
      const radius=54-2*this.scale;
      const minimum=this.draining?Math.min(this.y,surface+5*this.scale):surface+5*this.scale;
      this.y=clamp(this.y,minimum,62+radius);
@@ -284,6 +285,20 @@
    return result;
   }
   confine(fish,surface){
+   if(fish.avoid&&['swim','prepare','burst'].includes(fish.mode)&&!fish.entry&&!fish.exit&&!fish.draining){
+    // 按真实轮廓处理边界，避免长条鱼身被包围圆提前挤向球心。
+    for(let pass=0;pass<3;pass++){
+     let correction={x:0,y:0,length:0};
+     for(const p of this.hull(fish)){
+      const distance=Math.hypot(p.x-62,p.y-62),radial=distance-59,depth=fish.recovering||fish.mode==='burst'?0:surface+3-p.y;
+      if(radial>correction.length)correction={x:-(p.x-62)*radial/distance,y:-(p.y-62)*radial/distance,length:radial};
+      if(depth>correction.length)correction={x:0,y:depth,length:depth};
+     }
+     fish.x+=correction.x;fish.y+=correction.y;
+     if(correction.length<.001)break;
+    }
+    return;
+   }
    // 将整条鱼的包围圆留在水体中，为摆尾、转身和波面起伏预留空间。
    const shallow=fish.recovering||fish.mode==='prepare'||fish.mode==='burst';
    const radius=60-this.radius(fish),depth=surface+(shallow?5*fish.scale:this.radius(fish)+2);
@@ -320,22 +335,73 @@
    this.fish.push(fish);
   }
   avoid(fish,angle,speed){
-   const other=this.fish.find(item=>item!==fish);
-   if(!other)return {angle,speed};
-   if(Math.hypot(fish.x-other.x,fish.y-other.y)>this.radius(fish)+this.radius(other)+25)return {angle,speed};
-   const current=this.contact(fish,other),future=this.contact(fish,other,.3);
-   const closing=(other.vx-fish.vx)*current.nx+(other.vy-fish.vy)*current.ny<0;
-   const threat=Math.max(clamp((.8-current.gap)/2,0,1),closing?clamp((1.5-future.gap)/4,0,1):0);
-   if(threat>0){
-    angle=Math.atan2(Math.sin(angle)-current.ny*threat*2,Math.cos(angle)-current.nx*threat*2);
-    speed*=1-threat*.45;
+   if(fish.draining)return {angle,speed};
+   if(this.time>=(fish.planAt||0)){
+    const other=this.fish.find(item=>item!==fish),step=.12,steps=fish.mode==='prepare'?12:20;
+    const wish=clamp(wrap(angle-fish.angle)*2.9,-2.8,2.8),cruise=clamp(speed,9,fish.mode==='prepare'?22:17);
+    const peers=Array.from({length:steps},(_,i)=>other?this.forecast(other,(i+1)*step):null);
+    const currentGap=other?this.clearance(fish,other):Infinity;
+    let best;
+    // 提前比较连续弧线路径，只改变游动朝向和推进速度，不用相斥向量临时推开鱼身。
+    for(const turn of [wish,fish.planTurn??fish.turnRate,-2.8,-2,-1.2,-.6,0,.6,1.2,2,2.8])for(const pace of [cruise,Math.max(8,cruise*.8),6]){
+     const pose={x:fish.x,y:fish.y,angle:fish.angle,rate:fish.turnRate,speed:fish.speed,scale:fish.scale};
+     let cost=.18*(turn-wish)**2+.6*(turn-(fish.planTurn??fish.turnRate))**2+.06*(pace-cruise)**2+(other ? .05*Math.max(0,-turn) : 0);
+     for(let i=0;i<steps;i++){
+      this.advance(pose,turn,pace,step);
+      const ends=this.capsule(pose),radius=7*pose.scale;
+      let wall=Infinity;
+      for(const p of ends)wall=Math.min(wall,60-Math.hypot(p.x-62,p.y-62)-radius,fish.recovering?Infinity:p.y-fish.surface-radius-2);
+      cost+=this.danger(wall)/(1+i*.1);
+      if(peers[i]){
+       const gap=this.clearance(pose,peers[i]);
+       if(gap<.4||gap<currentGap-.2)cost+=this.danger(gap)/(1+i*.1);
+      }
+      if(fish.mode==='prepare'&&Math.hypot(pose.x-fish.target.x,pose.y-fish.target.y)<6)break;
+     }
+     cost+=.2*wrap(pose.angle-angle)**2;
+     if(fish.mode==='prepare')cost+=.08*((pose.x-fish.target.x)**2+(pose.y-fish.target.y)**2);
+     if(!best||cost<best.cost)best={cost,turn,pace};
+    }
+    fish.planTurn=best.turn;fish.planSpeed=best.pace;fish.planAt=this.time+.1;
    }
-   return {angle,speed};
+   return {angle:fish.angle+fish.planTurn/2.9,speed:fish.planSpeed};
+  }
+  danger(gap){return gap<0?1000+gap*gap*500:Math.max(0,4.5-gap)**2*10;}
+  advance(pose,turn,speed,dt){
+   const steps=Math.ceil(dt/.03),step=dt/steps;
+   for(let i=0;i<steps;i++){
+    pose.rate+=clamp(turn-pose.rate,-6*step,6*step);pose.angle+=pose.rate*step;
+    pose.speed+=clamp(speed-pose.speed,-8*step,8*step);
+    pose.x+=Math.cos(pose.angle)*pose.speed*step;pose.y+=Math.sin(pose.angle)*pose.speed*step;
+   }
+  }
+  forecast(fish,time){
+   const pose={x:fish.x,y:fish.y,angle:fish.angle,rate:fish.turnRate,speed:fish.speed,scale:fish.scale};
+   if(fish.entry||fish.exit){
+    const route=fish.entry||fish.exit,t=clamp((route.age+time)/(fish.entry?3.2:route.duration),0,1);
+    const p=fish.entry?t*t*(2-t):t,u=1-p;
+    for(const key of ['x','y'])pose[key]=fish.entry?u*u*route.start[key]+2*u*p*route.control[key]+p*p*route.end[key]:u*u*u*route.start[key]+3*u*u*p*route.control[key]+(3*u*p*p+p*p*p)*route.end[key];
+    pose.angle=Math.atan2(pose.y-fish.y,pose.x-fish.x);return pose;
+   }
+   if(fish.mode==='jump'){pose.x+=fish.vx*time;pose.y+=fish.vy*time+80*time*time;pose.angle+=fish.turnRate*time;return pose;}
+   for(let t=0;t<time;t+=.12)this.advance(pose,fish.planTurn??fish.turnRate,fish.planSpeed??fish.speed,Math.min(.12,time-t));
+   return pose;
+  }
+  capsule(pose){
+   return [7,-10].map(length=>({x:pose.x+Math.cos(pose.angle)*length*pose.scale,y:pose.y+Math.sin(pose.angle)*length*pose.scale}));
+  }
+  clearance(a,b){
+   const [a0,a1]=this.capsule(a),[b0,b1]=this.capsule(b);
+   const pointDistance=(p,x,y)=>{const dx=y.x-x.x,dy=y.y-x.y,t=clamp(((p.x-x.x)*dx+(p.y-x.y)*dy)/(dx*dx+dy*dy),0,1);return Math.hypot(p.x-x.x-t*dx,p.y-x.y-t*dy);};
+   const cross=(p,q,r)=>(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x);
+   const crossing=cross(a0,a1,b0)*cross(a0,a1,b1)<0&&cross(b0,b1,a0)*cross(b0,b1,a1)<0;
+   const distance=crossing?0:Math.min(pointDistance(a0,b0,b1),pointDistance(a1,b0,b1),pointDistance(b0,a0,a1),pointDistance(b1,a0,a1));
+   return distance-5.8*(a.scale+b.scale);
   }
   enter(fish,dt,surface){
    const entry=fish.entry,old={x:fish.x,y:fish.y},oldAngle=fish.angle;
    entry.age+=dt;
-   const t=clamp(entry.age/3.2,0,1),p=ease(t);
+   const t=clamp(entry.age/3.2,0,1),p=t*t*(2-t);
    fish.scale=clamp((124-surface)/48,.45,1)*fish.sizeMultiplier;fish.surface=surface;
    const end={...entry.end,scale:fish.scale};this.confine(end,surface);
    fish.x=(1-p)**2*entry.start.x+2*(1-p)*p*entry.control.x+p*p*end.x;
