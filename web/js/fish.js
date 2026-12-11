@@ -1,6 +1,6 @@
 (() => {
  const clamp=(value,min,max)=>Math.min(max,Math.max(min,value));
- const bodyWidths=[0,1.5,2.9,3.6,3.7,3.4,2.8,2.1,1.4,.8,.45];
+ const bodyWidths=[1.25,2.55,3.25,3.65,3.7,3.4,2.8,2.1,1.4,.8,.45];
  const wrap=angle=>Math.atan2(Math.sin(angle),Math.cos(angle));
  const ease=value=>{const t=clamp(value,0,1);return t*t*t*(t*(t*6-15)+10);};
  class FishMotion {
@@ -182,7 +182,9 @@
    // 身体两侧由脊椎法线展开，头、躯干、尾柄与鱼鳍共享同一套弯曲骨架。
    const spine=this.spine,widths=bodyWidths;
    const offset=(point,side,distance)=>({x:point.x-Math.sin(point.angle)*distance*side,y:point.y+Math.cos(point.angle)*distance*side});
-   const outline=side=>spine.map((point,i)=>offset(point,side,widths[i]));
+   const nose=spine[0];
+   const headPoint=(forward,side)=>({x:nose.x+forward,y:nose.y+side});
+   const outline=side=>spine.map((point,i)=>i===0?headPoint(-.9,side*widths[0]):offset(point,side,widths[i]));
    const smooth=points=>{
     for(let i=1;i<points.length-1;i++)context.quadraticCurveTo(points[i].x,points[i].y,(points[i].x+points[i+1].x)/2,(points[i].y+points[i+1].y)/2);
     const last=points.at(-1);context.lineTo(last.x,last.y);
@@ -192,13 +194,20 @@
    context.fillStyle='#c99360';context.beginPath();context.moveTo(root.x,root.y);context.quadraticCurveTo((root.x+upper.x)/2,(root.y+upper.y)/2-1,upper.x,upper.y);context.quadraticCurveTo(tip.x+Math.cos(tailAngle)*1.6,tip.y+Math.sin(tailAngle)*1.6,lower.x,lower.y);context.closePath();context.fill();
    const gradient=context.createLinearGradient(0,-5,0,9);gradient.addColorStop(0,'#e4b67e');gradient.addColorStop(.55,'#f3d6a5');gradient.addColorStop(1,'#d2a470');context.fillStyle=gradient;
    const top=outline(-1),bottom=outline(1).reverse();
-   context.beginPath();context.moveTo(top[0].x,top[0].y);smooth(top);context.lineTo(bottom[0].x,bottom[0].y);smooth(bottom);context.closePath();context.fill();
+   context.beginPath();context.moveTo(top[0].x,top[0].y);smooth(top);context.lineTo(bottom[0].x,bottom[0].y);smooth(bottom);
+   // 吻部保留宽度，以圆弧闭合上下轮廓，最前端仍与水面接触检测的鼻尖重合。
+   const lipBottom=headPoint(.3,widths[0]),lipTop=headPoint(.3,-widths[0]);
+   context.bezierCurveTo(lipBottom.x,lipBottom.y,lipTop.x,lipTop.y,top[0].x,top[0].y);context.closePath();context.fill();
    context.strokeStyle='#ba87583a';context.lineWidth=.55;context.beginPath();context.moveTo(spine[2].x,spine[2].y);smooth(spine.slice(2,9));context.stroke();
    context.fillStyle='#b7835480';for(const side of [-1,1]){
     const base=offset(spine[3],side,2.3),end=offset(spine[5],side,2.2),fin=offset(spine[4],side,5+Math.sin(this.phase-1)*.6);
     context.beginPath();context.moveTo(base.x,base.y);context.quadraticCurveTo(fin.x,fin.y,end.x,end.y);context.closePath();context.fill();
    }
-   context.fillStyle='#304b38';for(const side of [-1,1]){const eye=offset(spine[2],side,1.7);context.beginPath();context.arc(eye.x,eye.y,side<0?.85:.65,0,Math.PI*2);context.fill();}context.restore();
+   // 两眼使用相同的半径和对称间距；短唇线表现小嘴，避免尖喙和夸张表情。
+   context.strokeStyle='#986d4a99';context.lineWidth=.4;context.lineCap='round';
+   const mouthTop=headPoint(-.35,-.65),mouthBottom=headPoint(-.35,.65),mouthCenter=headPoint(-.05,0);
+   context.beginPath();context.moveTo(mouthTop.x,mouthTop.y);context.quadraticCurveTo(mouthCenter.x,mouthCenter.y,mouthBottom.x,mouthBottom.y);context.stroke();
+   context.fillStyle='#304b38';for(const side of [-1,1]){const eye=offset(spine[2],side,2);context.beginPath();context.arc(eye.x,eye.y,.8,0,Math.PI*2);context.fill();}context.restore();
   }
  }
  window.FishMotion=FishMotion;
