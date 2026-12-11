@@ -23,4 +23,4 @@ body { position: relative; display: grid; place-items: center; }
 
 #fish-canvas { position: absolute; inset: 0; width: 124px; height: 124px; z-index: 2; pointer-events: none; }
 #fish-entry-canvas { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 144px; height: 144px; z-index: 4; pointer-events: none; }
-#rain-canvas, #pour-canvas { position: absolute; inset: 0; width: 124px; height: 124px; z-index: 1; pointer-events: none; }
+#rain-canvas, #vortex-canvas { position: absolute; inset: 0; width: 124px; height: 124px; z-index: 1; pointer-events: none; }
