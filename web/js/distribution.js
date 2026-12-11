@@ -16,23 +16,36 @@ function listenForUpdates(){
  window.water.onUpdateProgress(d=>{releaseState.downloaded=d.downloaded;releaseState.total=d.total||0;if($('update-bar')){if(d.total){$('update-bar').max=d.total;$('update-bar').value=d.downloaded;}$('update-percent').textContent=d.total?Math.min(100,Math.floor(d.downloaded/d.total*100))+'%':fileSize(d.downloaded);}}).catch(()=>{releaseListening=false;});
 }
 async function checkRelease(){
- if(releaseState.busy)return false;if(releaseState.ready)return true;
+ if(releaseState.busy)return false;
  releaseState.busy=true;releaseState.error='';renderRelease();
  try{
-  if(window.water.desktop){const status=await window.water.updateStatus();releaseState.currentVersion=status.currentVersion;const result=await window.water.checkUpdate();Object.assign(releaseState,result);}
+  if(window.water.desktop){const status=await window.water.updateStatus();releaseState.currentVersion=status.currentVersion;const result=await window.water.checkUpdate();Object.assign(releaseState,result);if(notifiedRelease&&newerRelease(notifiedRelease,result.latest?.version)){releaseState.ready=false;throw Error('新版信息正在同步，请稍后重试');}}
   else{const response=await fetch('/api/releases/desktop',{signal:AbortSignal.timeout(20000)});const data=await response.json();if(!response.ok)throw Error(data.error||'版本服务暂不可用');if(!/^\d+\.\d+\.\d+$/.test(data.version)||data.url!==`https://github.com/kkkcreate/water-reminder/releases/download/v${data.version}/qingyin-${data.version}-windows-x64.msi`)throw Error('安装包来源无效');releaseState.latest=data;}
   releaseState.checkedAt=new Date().toLocaleString('zh-CN');return true;
  }catch(e){releaseState.error=e.message||String(e);return false;}finally{releaseState.busy=false;renderRelease();}
 }
-async function downloadRelease(){
- if(releaseState.busy||releaseState.ready||!releaseState.available)return;
+async function downloadRelease(checked=false){
+ if(releaseState.busy)return;
+ if(checked!==true&&!await checkRelease())return;
+ if(releaseState.ready||!releaseState.available)return;
  releaseState.busy=true;releaseState.error='';releaseState.downloaded=0;releaseState.total=0;listenForUpdates();renderRelease();
- try{await window.water.downloadUpdate();releaseState.ready=true;}catch(e){releaseState.error=e.message||String(e);}finally{releaseState.busy=false;renderRelease();}
+ try{await window.water.downloadUpdate();releaseState.ready=!newerRelease(notifiedRelease,releaseState.latest?.version);}catch(e){releaseState.error=e.message||String(e);}finally{releaseState.busy=false;renderRelease();}
 }
+let installUpdateRunning=false;
 async function confirmUpdate(){
- if(!releaseState.ready||releaseState.busy)return;
- releaseState.busy=true;renderRelease();
- try{await window.water.installUpdate();}catch(e){releaseState.error=e.message||String(e);toast(releaseState.error);}finally{releaseState.busy=false;renderRelease();}
+ if(!releaseState.ready||releaseState.busy||installUpdateRunning)return;
+ installUpdateRunning=true;
+ try{
+  if(!await checkRelease())return;
+  // 安装前再次核对；下载期间有新发布时继续替换，只安装最终版本。
+  while(releaseState.available&&!releaseState.ready){
+   await downloadRelease(true);
+   if(releaseState.error||!await checkRelease())return;
+  }
+  if(!releaseState.ready)return;
+  releaseState.busy=true;renderRelease();await window.water.installUpdate();
+ }catch(e){releaseState.error=e.message||String(e);toast(releaseState.error);}
+ finally{installUpdateRunning=false;releaseState.busy=false;renderRelease();}
 }
 function showUpdateComplete(status){
  if(!status.updatedFrom||$('updated-dialog'))return;
@@ -52,9 +65,9 @@ async function initializeUpdatePreferences(){
  await autoUpdatesInitializing;
 }
 async function runAutomaticUpdate(force=false){
- if(!window.water.desktop||!releaseState.preferenceReady||!releaseState.automatic||releaseState.preferenceSaving||releaseState.ready||releaseState.busy||autoUpdateRunning||(!force&&Date.now()<nextAutoCheck))return;
+ if(!window.water.desktop||!releaseState.preferenceReady||!releaseState.automatic||releaseState.preferenceSaving||releaseState.busy||autoUpdateRunning||installUpdateRunning||(!force&&Date.now()<nextAutoCheck))return;
  autoUpdateRunning=true;releaseStarted=true;
- try{if(await checkRelease()){if(releaseState.automatic&&releaseState.available)await downloadRelease();}}
+ try{if(await checkRelease()){if(releaseState.automatic&&releaseState.available)await downloadRelease(true);}}
  finally{autoUpdateRunning=false;nextAutoCheck=Date.now()+(releaseState.error?60*60*1000:6*60*60*1000);}
 }
 async function startAutomaticUpdates(){

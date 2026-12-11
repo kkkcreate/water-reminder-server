@@ -1,5 +1,5 @@
 function emailConnection(user){
- return `<div class="connection-row"><span class="connection-icon" aria-hidden="true">@</span><div class="connection-identity"><strong>邮箱</strong><span>${user.email?esc(user.email):'未绑定'}</span></div><div class="connection-actions">${user.role==='admin'?'<span class="connection-status">已绑定</span>':`<button class="secondary" id="edit-email">${user.email?'更换':'绑定'}</button>${user.email?'<button class="text-button" id="unlink-email">解绑</button>':''}`}</div></div>`;
+ return `<div class="connection-row"><span class="connection-icon" aria-hidden="true">@</span><div class="connection-identity"><strong>邮箱</strong><span>${user.email?esc(user.email):'未绑定'}</span></div><div class="connection-actions">${user.role==='admin'?'<span class="connection-status">已绑定</span>':`<button class="secondary" id="edit-email">${user.email?'更换':'绑定'}</button>${user.email?'<button class="secondary unlink-button" id="unlink-email">解绑</button>':''}`}</div></div>`;
 }
 function bindAccountManagement(){
  if(!state.account)return;

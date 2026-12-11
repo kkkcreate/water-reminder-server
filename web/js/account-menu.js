@@ -15,13 +15,12 @@ async function accountMenuAction(action){
  closeAccountMenu();
  if(action==='settings'){navigatePage('account');return;}
  if(action==='login'||action==='register'){authMode=action==='register'?'register':'login';navigatePage('account');return;}
- if(!['switch','logout'].includes(action))return;
+ if(action!=='logout')return;
  accountMenuBusy=true;$('web-account').disabled=true;
  try{
   state=await window.water.cloud('logout');
   authMode='login';profileDraft={userId:null,values:{}};$('account-dialog')?.remove();
-  navigatePage(action==='switch'?'account':'today');
-  if(action==='switch')document.querySelector('#auth-form [name=email]')?.focus();
+  navigatePage('today');
  }catch(error){toast(error.message||String(error));}
  finally{accountMenuBusy=false;$('web-account').disabled=false;}
 }
@@ -33,7 +32,7 @@ function renderAccountMenu(){
  button.innerHTML=user?avatarMarkup(user):'<span class="avatar guest-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/></svg></span>';
  const image=button.querySelector('img');
  if(image)image.addEventListener('error',()=>{if(image.isConnected)button.innerHTML=avatarMarkup({...user,avatar:''});},{once:true});
- menu.innerHTML=user?`<div class="account-menu-identity" role="presentation"><strong>${esc(user.nickname||user.username||'我的账户')}</strong><span>${esc(user.username?'@'+user.username:user.email||user.githubLogin||'')}</span></div><button type="button" role="menuitem" data-account-action="settings">用户设置</button><button type="button" role="menuitem" data-account-action="switch">切换账号</button><div class="account-menu-divider" role="separator"></div><button type="button" role="menuitem" data-account-action="logout">退出登录</button>`:'<div class="account-menu-identity" role="presentation"><strong>尚未登录</strong><span>当前饮水记录保存在本机</span></div><button type="button" role="menuitem" data-account-action="login">登录</button><button type="button" role="menuitem" data-account-action="register">注册</button>';
+ menu.innerHTML=user?`<div class="account-menu-identity" role="presentation"><strong>${esc(user.nickname||user.username||'我的账户')}</strong><span>${esc(user.username?'@'+user.username:user.email||user.githubLogin||'')}</span></div><button type="button" role="menuitem" data-account-action="settings">用户设置</button><div class="account-menu-divider" role="separator"></div><button type="button" role="menuitem" data-account-action="logout">退出登录</button>`:'<div class="account-menu-identity" role="presentation"><strong>尚未登录</strong><span>当前饮水记录保存在本机</span></div><button type="button" role="menuitem" data-account-action="login">登录</button><button type="button" role="menuitem" data-account-action="register">注册</button>';
  button.onclick=()=>menu.hidden?openAccountMenu():closeAccountMenu(true);
  button.onkeydown=event=>{if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();openAccountMenu(event.key==='ArrowUp');}};
  menu.querySelectorAll('[role=menuitem]').forEach(item=>item.onclick=()=>accountMenuAction(item.dataset.accountAction));

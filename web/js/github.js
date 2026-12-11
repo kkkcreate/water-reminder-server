@@ -36,5 +36,5 @@ window.addEventListener('focus',()=>{if(!githubPending)bindGithub();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!githubPending)bindGithub();});
 setInterval(()=>{if(!document.hidden&&!githubPending)bindGithub();},30000);
 function githubConnection(login=''){
- return `<div class="connection-row"><span class="connection-icon">${githubMark()}</span><div class="connection-identity"><strong>GitHub</strong><span>${login?esc(login):'未绑定'}</span></div><div class="connection-actions"><button type="button" class="secondary" id="github-login">${login?'更换':'绑定'}</button>${login?'<button type="button" class="text-button" id="github-unlink">解绑</button>':''}</div></div>`;
+ return `<div class="connection-row"><span class="connection-icon">${githubMark()}</span><div class="connection-identity"><strong>GitHub</strong><span>${login?esc(login):'未绑定'}</span></div><div class="connection-actions"><button type="button" class="secondary" id="github-login">${login?'更换':'绑定'}</button>${login?'<button type="button" class="secondary unlink-button" id="github-unlink">解绑</button>':''}</div></div>`;
 }

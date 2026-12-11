@@ -20,9 +20,9 @@ function renderReleaseNotification(){
 }
 async function processReleaseNotification(){
  clearTimeout(releaseNotificationTimer);
- if(!window.water.desktop||!notifiedRelease||releaseState.ready)return;
+ if(!window.water.desktop||!notifiedRelease||(releaseState.ready&&!newerRelease(notifiedRelease,releaseState.latest?.version)))return;
  // 手动检查、下载或设置保存结束后再处理通知，避免并发更新相互覆盖。
- if(!releaseState.preferenceReady||releaseState.busy||releaseState.preferenceSaving||autoUpdateRunning){releaseNotificationTimer=setTimeout(processReleaseNotification,1000);return;}
+ if(!releaseState.preferenceReady||releaseState.busy||releaseState.preferenceSaving||autoUpdateRunning||installUpdateRunning){releaseNotificationTimer=setTimeout(processReleaseNotification,1000);return;}
  if(releaseState.automatic){await runAutomaticUpdate(true);if(releaseState.error)releaseNotificationTimer=setTimeout(processReleaseNotification,60000);}
  renderReleaseNotification();
 }
@@ -57,7 +57,7 @@ async function startReleaseWatch(){
     if(!validReleaseVersion(version))throw Error('版本通知格式无效');
     known=version;
     // 回滚部署不提示降级；同一个版本的重复通知也不重复检查或下载。
-    if(newerRelease(version,installed)&&version!==notifiedRelease){notifiedRelease=version;renderReleaseNotification();processReleaseNotification();}
+    if(newerRelease(version,notifiedRelease||installed)){notifiedRelease=version;if(desktop&&newerRelease(version,releaseState.latest?.version))releaseState.ready=false;renderReleaseNotification();processReleaseNotification();}
    }
    failures=0;
   }catch{failures++;}
