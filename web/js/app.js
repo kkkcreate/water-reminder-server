@@ -3,13 +3,14 @@ const $ = id => document.getElementById(id);
 function pageFromUrl(){
  if(window.__TAURI__)return 'today';
  const query=new URLSearchParams(location.search),name=query.get('page');
- if(['today','stats','calendar','leaderboard','account','settings','download'].includes(name))return name;
+ if(['today','stats','calendar','leaderboard','account','sync','settings','download'].includes(name))return name;
  return query.has('account')?'account':query.has('download')?'download':'today';
 }
 function syncPageUrl(replace=false){
  if(window.water.desktop)return;
  const url=new URL(location.href);url.searchParams.delete('account');url.searchParams.delete('download');url.searchParams.set('page',page);url.hash='';
  if(page==='account'&&authMode!=='login')url.searchParams.set('auth',authMode);else url.searchParams.delete('auth');
+ url.searchParams.delete('section');
  if(url.href!==location.href)history[replace?'replaceState':'pushState'](null,'',url);
 }
 function navigatePage(next){page=next;syncPageUrl();render();}
@@ -127,12 +128,12 @@ function bindSettings() {
  $('import').onclick=()=>run(async()=>{if(await window.water.import()){state=await window.water.getState();render();}});
 }
 function render() {
-  const titles={download:[window.water.desktop?'软件更新':'软件下载',''],account:['账户与同步','登录账户，记录每一杯水。'],leaderboard:['饮水排行榜','一起养成习惯，按照自身需要饮水。'],today:['今日饮水','不必一口气完成，小口慢饮就很好。'],stats:['饮水趋势','回看每一天，发现坚持带来的变化。'],calendar:['饮水日历','把认真照顾自己的日子，一一记下来。'],settings:['偏好设置','找到最适合你的补水节奏。']};
+  const titles={download:[window.water.desktop?'软件更新':'软件下载',''],account:['用户设置','管理个人资料与登录方式。'],sync:['数据同步','管理云端数据与本机备份。'],leaderboard:['饮水排行榜','一起养成习惯，按照自身需要饮水。'],today:['今日饮水','不必一口气完成，小口慢饮就很好。'],stats:['饮水趋势','回看每一天，发现坚持带来的变化。'],calendar:['饮水日历','把认真照顾自己的日子，一一记下来。'],settings:['偏好设置','找到最适合你的补水节奏。']};
   $('page-title').textContent=titles[page][0];$('content').dataset.page=page;
   $('header-date').textContent=new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'});
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
-  $('content').innerHTML=({today:todayPage,stats:statsPage,calendar:calendarPage,settings:settingsPage,account:accountPage,leaderboard:leaderboardPage,download:distributionPage})[page]();
-  renderWebAccount();
+  $('content').innerHTML=({today:todayPage,stats:statsPage,calendar:calendarPage,settings:settingsPage,account:accountPage,sync:syncPage,leaderboard:leaderboardPage,download:distributionPage})[page]();
+  renderAccountMenu();
   if($('download-tab-label'))$('download-tab-label').textContent=window.water.desktop?'软件更新':'软件下载';
   bindCloudPage();
   bindDistribution();

@@ -4,22 +4,39 @@ function avatarMarkup(user,large=false){
  const image=typeof user.avatar==='string'&&/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(user.avatar)?user.avatar:'';
  return image?`<img class="avatar ${large?'large':''}" src="${image}" alt="${esc(user.nickname)}的头像">`:`<span class="avatar ${large?'large':''}" aria-label="默认头像">${esc(Array.from(user.nickname||'轻')[0])}</span>`;
 }
-function renderWebAccount(){
- const button=$('web-account');if(!button)return;
- button.hidden=window.water.desktop;
- if(window.water.desktop){button.replaceChildren();return;}
- const user=state.account?.user;
- button.setAttribute('aria-label',user?`${user.nickname||user.username||'我的'}的账户与同步`:'登录或注册');
- button.innerHTML=user?avatarMarkup(user):'<span class="avatar guest-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/></svg></span>';
- const image=button.querySelector('img');
- if(image)image.addEventListener('error',()=>{button.innerHTML=avatarMarkup({...user,avatar:''});},{once:true});
-}
 function volume(n){return n>=1000?`${(n/1000).toLocaleString('zh-CN',{maximumFractionDigits:3})} L`:`${num(n)} ml`;}
+let profileDraft={userId:null,values:{}};
 function accountPage(){
  if(!state.account)return authPage();
- const {user}=state.account,total=state.records.reduce((n,r)=>n+r.amount,0),recordDays=new Set(state.records.map(r=>r.day)).size;
- return `<div class="account-layout"><section class="card account-profile"><div class="account-profile-main"><div class="profile-heading">${avatarMarkup(user,true)}<div><h2>${esc(user.nickname)}</h2><p class="muted">@${esc(user.username||user.nickname)}</p></div></div><input hidden type="file" id="avatar-file" accept="image/jpeg,image/png"><div class="inline">${!window.water.desktop&&user.role==='admin'?'<a class="secondary admin-entry" href="/admin.html">用户管理</a>':''}<button class="secondary" id="edit-nickname">修改昵称</button><button class="secondary" id="edit-username">修改用户名</button><button class="secondary" id="upload-avatar">更换头像</button><button class="secondary" id="logout">退出登录</button></div></div><div class="account-connections"><h3>关联账户</h3>${emailConnection(user)}<div id="github-auth"></div><div class="connection-row"><span class="connection-icon" aria-hidden="true">＊</span><div class="connection-identity"><strong>登录密码</strong><span>${user.hasPassword?'已设置':'未设置'}</span></div>${user.role!=='admin'?`<div class="connection-actions"><button class="secondary" id="edit-password">${user.hasPassword?'修改':'设置'}</button></div>`:''}</div></div>${user.role!=='admin'?'<div class="account-danger"><button class="text-button" id="delete-account">注销账户</button></div>':''}</section><div class="account-columns"><section class="card account-data"><h2>数据管理</h2><div class="setting-row"><label>云端数据</label><button class="primary" id="sync-now">立即同步</button></div><div id="migration-actions"></div><div class="setting-row"><label>导入备份</label><button class="secondary" id="migrate-file">选择文件</button></div><div class="setting-row"><label>导出账户数据</label><button class="secondary" id="account-export">导出 JSON</button></div><div class="account-metrics"><div><span>累计饮水</span><strong>${volume(total)}</strong></div><div><span>饮水记录</span><strong>${num(state.records.length)}<small> 条</small></strong></div><div><span>记录天数</span><strong>${num(recordDays)}<small> 天</small></strong></div><div><span>每日目标</span><strong>${volume(state.settings.goal)}</strong></div></div></section><section class="card account-trend"><h2>近一周饮水</h2>${chart(days(7))}</section></div></div>`;
+ const {user}=state.account;
+ if(profileDraft.userId!==user.id)profileDraft={userId:user.id,values:{}};
+
+  const field=(name,label,help)=>`<form class="profile-field-form" data-profile-field="${name}"><label for="profile-${name}">${label}</label><input id="profile-${name}" name="${name}" value="${esc(profileDraft.values[name]??user[name]??'')}" ${name==='username'?'minlength="3" maxlength="32" pattern="[a-zA-Z0-9_][a-zA-Z0-9_.\\-]{2,31}" autocomplete="username"':'maxlength="40" autocomplete="nickname"'} required><p class="muted">${help}</p><p class="dialog-error" role="alert"></p><button class="secondary" type="submit" id="edit-${name}">保存${label}</button></form>`;
+ const profile=`<div class="profile-editor"><div class="profile-fields">${field('nickname','昵称','显示在饮水排行和个人资料中。')}${field('username','用户名','可用于登录，支持 3–32 位字母、数字、下划线、点和短横线。')}</div><div class="profile-avatar-editor"><h3>头像</h3>${avatarMarkup(user,true)}<button class="secondary" id="upload-avatar">更换头像</button><p class="muted">JPG 或 PNG，最大 5 MB</p><input hidden type="file" id="avatar-file" accept="image/jpeg,image/png"></div></div>`;
+ const security=`<p class="muted user-settings-description">管理登录轻饮的方式。邮箱与 GitHub 至少需要保留一个。</p><div class="account-connections">${emailConnection(user)}<div id="github-auth"></div><div class="connection-row"><span class="connection-icon" aria-hidden="true">＊</span><div class="connection-identity"><strong>登录密码</strong><span>${user.hasPassword?'已设置':'未设置'}</span></div>${user.role!=='admin'?`<div class="connection-actions"><button class="secondary" id="edit-password">${user.hasPassword?'修改':'设置'}</button></div>`:''}</div></div>`;
+ const management=user.role==='admin'?'<p class="muted">管理员账户不能在此注销，邮箱和密码由管理员维护。</p>':'<section class="account-danger-zone"><div><h3>注销账户</h3><p class="muted">永久删除账户及饮水数据。此操作无法撤销，请先在数据同步页面导出备份。</p></div><button class="secondary" id="delete-account">注销账户</button></section>';
+ return `<section class="user-settings account-profile"><div class="user-settings-content"><section class="user-settings-section"><h2 class="user-settings-title">个人资料</h2>${profile}</section><section class="user-settings-section"><h2 class="user-settings-title">登录方式</h2>${security}</section><section class="user-settings-section"><h2 class="user-settings-title">账户管理</h2>${management}${!window.water.desktop&&user.role==='admin'?'<a class="secondary admin-entry" href="/admin.html">用户管理</a>':''}</section></div></section>`;
 }
+
+function bindUserSettings(){
+ document.querySelectorAll('[data-profile-field]').forEach(form=>{
+  const name=form.dataset.profileField,input=form.elements[name],expected=state.account.user.id;
+  input.oninput=()=>{profileDraft.values[name]=input.value;};
+  form.onsubmit=async event=>{
+   event.preventDefault();const button=form.querySelector('button'),error=form.querySelector('[role=alert]');if(button.disabled)return;
+   if(state.account?.user.id!==expected){error.textContent='账户已变更，请重新打开用户设置';return;}
+   button.disabled=true;error.textContent='';
+   try{const next=await window.water.cloud('account_action',{action:name,[name]:input.value});if(state.account?.user.id!==expected)return;delete profileDraft.values[name];state=next;render();toast('已保存'+(name==='nickname'?'昵称':'用户名'));}
+   catch(e){error.textContent=e.message||String(e);}finally{button.disabled=false;}
+  };
+ });
+}
+function syncPage(){
+ if(!state.account)return '<section class="card sync-login"><h2>登录后同步饮水数据</h2><p class="muted">当前记录保存在本机。登录后可同步到云端，在其他设备上查看。</p><button class="primary" data-page="account">登录账户</button></section>';
+ const total=state.records.reduce((n,r)=>n+r.amount,0),recordDays=new Set(state.records.map(r=>r.day)).size;
+ return `<div class="account-layout"><div class="account-columns"><section class="card account-data"><h2>数据管理</h2><div class="setting-row"><label>云端数据</label><button class="primary" id="sync-now">立即同步</button></div><div id="migration-actions"></div><div class="setting-row"><label>导入备份</label><button class="secondary" id="migrate-file">选择文件</button></div><div class="setting-row"><label>导出账户数据</label><button class="secondary" id="account-export">导出 JSON</button></div><div class="account-metrics"><div><span>累计饮水</span><strong>${volume(total)}</strong></div><div><span>饮水记录</span><strong>${num(state.records.length)}<small> 条</small></strong></div><div><span>记录天数</span><strong>${num(recordDays)}<small> 天</small></strong></div><div><span>每日目标</span><strong>${volume(state.settings.goal)}</strong></div></div></section><section class="card account-trend"><h2>近一周饮水</h2>${chart(days(7))}</section></div></div>`;
+}
+
 function leaderboardPage(){
  return `<section class="card ranking-card"><div class="card-heading"><h2>饮水排行榜</h2><button class="text-button" id="ranking-refresh">刷新</button></div><div class="tabs ranking-tabs">${[['day','今日'],['week','本周'],['month','本月'],['year','今年']].map(([k,n])=>`<button data-ranking="${k}" class="${rankingPeriod===k?'active':''}">${n}</button>`).join('')}</div><div id="ranking-result" aria-live="polite"></div></section>`;
 }
@@ -59,9 +76,8 @@ async function checkMigration(){
 }
 function bindCloudPage(){
  if(page==='leaderboard'){document.querySelectorAll('[data-ranking]').forEach(b=>b.onclick=()=>{rankingPeriod=b.dataset.ranking;rankingPage=1;render();});$('ranking-refresh').onclick=loadRanking;loadRanking();}
- if(page!=='account')return;
- bindAuth();
- if($('logout'))$('logout').onclick=()=>run(async()=>{state=await window.water.cloud('logout');render();});
+ if(page==='account'){bindAuth();bindAccountManagement();if(state.account)bindUserSettings();}
+ if(!['account','sync'].includes(page))return;
  if($('sync-now'))$('sync-now').onclick=()=>run(async()=>{state=await window.water.cloud(window.water.desktop?'refresh':'sync');render();});
  if($('migrate-file'))$('migrate-file').onclick=()=>run(async()=>{if(await window.water.import()){state=await window.water.getState();render();}});
  if($('account-export'))$('account-export').onclick=()=>run(()=>window.water.export());
@@ -69,8 +85,7 @@ function bindCloudPage(){
   $('upload-avatar').onclick=()=>$('avatar-file').click();
   $('avatar-file').onchange=e=>run(async()=>{const file=e.target.files[0];if(!file)return;const button=$('upload-avatar');button.disabled=true;try{const image=await prepareAvatar(file);state=await window.water.cloud('avatar',{image});render();}finally{button.disabled=false;}});
  }
- bindAccountManagement();
- checkMigration();
+ if(page==='sync')checkMigration();
 }
 let refreshingCloud=false;
 setInterval(async()=>{

@@ -26,7 +26,7 @@ window.addEventListener('DOMContentLoaded',async()=>{
    if(added.records.length!==before.records.length+1||added.records.at(-1).amount!==amount)throw Error('记录数量不正确');
    await window.water.remove(added.records.at(-1).id);
   }
-  for(const page of ['calendar','stats','settings','account','leaderboard']){document.querySelector(`nav [data-page="${page}"]`).click();await sleep(100);if(!document.querySelector('#content').textContent.trim())throw Error('页面为空');}
+  for(const page of ['calendar','stats','settings','account','sync','leaderboard']){document.querySelector(`nav [data-page="${page}"]`).click();await sleep(100);if(!document.querySelector('#content').textContent.trim())throw Error('页面为空');}
   document.querySelector('nav [data-page="account"]').click();
   for(const mode of ['login','register','reset_password']){
    const back=document.querySelector('[data-auth-mode="login"]');if(back){back.click();await sleep(50);}

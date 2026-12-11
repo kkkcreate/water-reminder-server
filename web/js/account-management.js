@@ -3,7 +3,7 @@ function emailConnection(user){
 }
 function bindAccountManagement(){
  if(!state.account)return;
- for(const [id,action] of [['edit-nickname','nickname'],['edit-username','username'],['edit-email','email'],['unlink-email','unlink_email'],['edit-password','password'],['delete-account','delete']])if($(id))$(id).onclick=()=>openAccountAction(action);
+ for(const [id,action] of [['edit-nickname','nickname'],['edit-username','username'],['edit-email','email'],['unlink-email','unlink_email'],['edit-password','password'],['delete-account','delete']])if($(id)&&!$(id).closest('[data-profile-field]'))$(id).onclick=()=>openAccountAction(action);
  if(!window.water.desktop){
   let saved;try{saved=JSON.parse(sessionStorage.getItem('qingyin-account-action'));}catch{}
   if(saved){sessionStorage.removeItem('qingyin-account-action');if(saved.userId===state.account.user.id)queueMicrotask(()=>openAccountAction(saved.action,!state.runtime.authNotice));}
