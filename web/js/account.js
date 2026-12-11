@@ -4,6 +4,16 @@ function avatarMarkup(user,large=false){
  const image=typeof user.avatar==='string'&&/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(user.avatar)?user.avatar:'';
  return image?`<img class="avatar ${large?'large':''}" src="${image}" alt="${esc(user.nickname)}的头像">`:`<span class="avatar ${large?'large':''}" aria-label="默认头像">${esc(Array.from(user.nickname||'轻')[0])}</span>`;
 }
+function renderWebAccount(){
+ const button=$('web-account');if(!button)return;
+ button.hidden=window.water.desktop;
+ if(window.water.desktop){button.replaceChildren();return;}
+ const user=state.account?.user;
+ button.setAttribute('aria-label',user?`${user.nickname||user.username||'我的'}的账户与同步`:'登录或注册');
+ button.innerHTML=user?avatarMarkup(user):'<span class="avatar guest-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/></svg></span>';
+ const image=button.querySelector('img');
+ if(image)image.addEventListener('error',()=>{button.innerHTML=avatarMarkup({...user,avatar:''});},{once:true});
+}
 function volume(n){return n>=1000?`${(n/1000).toLocaleString('zh-CN',{maximumFractionDigits:3})} L`:`${num(n)} ml`;}
 function accountPage(){
  if(!state.account)return authPage();

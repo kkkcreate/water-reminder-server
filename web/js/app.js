@@ -132,7 +132,7 @@ function render() {
   $('header-date').textContent=new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'});
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
   $('content').innerHTML=({today:todayPage,stats:statsPage,calendar:calendarPage,settings:settingsPage,account:accountPage,leaderboard:leaderboardPage,download:distributionPage})[page]();
-  if($('web-account')){$('web-account').hidden=window.water.desktop;$('web-account').textContent=state.account?state.account.user.nickname:'本机 · 登录同步';}
+  renderWebAccount();
   if($('download-tab-label'))$('download-tab-label').textContent=window.water.desktop?'软件更新':'软件下载';
   bindCloudPage();
   bindDistribution();
