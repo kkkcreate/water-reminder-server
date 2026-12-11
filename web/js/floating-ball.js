@@ -6,10 +6,9 @@
   const wave = ball.querySelector('.wave-front');
   const rain = document.getElementById('rain-canvas');
   const context = rain.getContext('2d');
-  const vortex = document.getElementById('vortex-canvas'), vortexContext = vortex.getContext('2d');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   let state, displayedAmount = 0, displayedGoal = 2000, saving = false, animation, frame, rainStarted = 0, previous = 0, errorUntil = 0;
-  let drops = [], splashes = [], raining = false, pointer, dragUntil = 0, stateKey, vortexStarted = 0, vortexUntil = 0, introPending = false;
+  let drops = [], splashes = [], raining = false, pointer, dragUntil = 0, stateKey, introUntil = 0, introPending = false;
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
   const ease = t => t * t * (3 - 2 * t);
   const interpolate = (from, to, tangent, t) => from + (to - from) * ease(t) + tangent * t * (1 - t) ** 2;
@@ -39,7 +38,7 @@
     ball.dataset.full = String(ratio >= 1);
     ball.dataset.progress = String(ratio);
     percentage.textContent = `${percent}%`;
-    caption.textContent = performance.now() < errorUntil ? '记录失败，请重试' : saving ? '正在记录' : animation ? !vortex.hidden ? '水量上升中' : '雨水补给中' : ratio >= 1 ? '今日已达标' : '今日饮水';
+    caption.textContent = performance.now() < errorUntil ? '记录失败，请重试' : saving ? '正在记录' : animation ? animation.mode === 'drain' ? '水量调整中' : raining ? '雨水补给中' : '水量上升中' : ratio >= 1 ? '今日已达标' : '今日饮水';
     ball.setAttribute('aria-valuenow', String(Math.min(100, percent)));
     ball.setAttribute('aria-valuetext', `${Math.round(amount)} / ${goal} 毫升，${percent}%`);
   }
@@ -51,7 +50,8 @@
   }
   function stopEffects() {
     cancelAnimationFrame(frame); frame = undefined; animation = undefined;
-    setRain(false); rain.hidden = true; vortex.hidden = true; drops = []; splashes = [];
+    setRain(false); rain.hidden = true; introUntil = 0; drops = []; splashes = [];
+    ball.dataset.draining = 'false';
     ball.classList.remove('is-filling'); ball.setAttribute('aria-busy', String(saving));
   }
   function receive(next) {
@@ -64,9 +64,16 @@
     if (introPending) { if (document.hidden) paint(0, value.goal, 100); else startIntro(value); return; }
     // 原生窗口每秒广播状态；保存响应和重复广播不能让水位提前跳到终点。
     if (saving) return;
+    const retarget = Boolean(animation);
     if (animation) {
       if (animation.to === value.amount && animation.goal === value.goal) return;
-      stopEffects();
+    }
+    if (value.amount < displayedAmount || retarget) {
+      const fromLevel = new DOMMatrixReadOnly(getComputedStyle(water).transform).m42 / 124 * 100;
+      const draining = value.amount < displayedAmount;
+      beginFill(value, fromLevel, draining ? 'drain' : 'sync');
+      setRain(false); rain.hidden = true; startEffects('sync');
+      return;
     }
     paint(value.amount, value.goal);
   }
@@ -112,56 +119,33 @@
       context.beginPath(); context.ellipse(splash.x, waveSurface(splash.x) + 1, (1 + progress * 4) * splash.size, .5 + progress, 0, 0, Math.PI * 2); context.stroke();
     }
   }
-  function drawVortex(now, intensity) {
-    const ratio = Math.min(2, window.devicePixelRatio || 1), ctx = vortexContext;
-    if (vortex.width !== Math.round(124 * ratio)) { vortex.width = Math.round(124 * ratio); vortex.height = Math.round(124 * ratio); }
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0); ctx.clearRect(0, 0, 124, 124);
-    if (motion.matches || vortex.hidden) return;
-    const surface = new DOMMatrixReadOnly(getComputedStyle(water).transform).m42;
-    const time = (now - vortexStarted) / 1000, x = 64 + Math.sin(time * 1.4) * 2, y = clamp(surface + 2, 0, 124);
-    const width = Math.min(26, Math.sqrt(Math.max(0, 60 ** 2 - (y - 62) ** 2)) * .75), depth = Math.min(14, Math.max(0, 121 - y) * .4);
-    ctx.globalAlpha = intensity; ctx.lineCap = 'round';
-    // 只在水体内绘制向中心收拢、下沉的漩涡，不添加空中的水柱或入水口。
-    if (width > 1) {
-      ctx.save(); ctx.beginPath(); ctx.rect(0, y, 124, 124 - y); ctx.clip();
-      const funnel = ctx.createRadialGradient(x, y + depth * .6, 1, x, y + depth * .6, width);
-      funnel.addColorStop(0, '#237b6370'); funnel.addColorStop(1, '#237b6300');
-      ctx.fillStyle = funnel; ctx.beginPath(); ctx.ellipse(x, y + depth * .4, width, width * .27 + depth * .3, 0, 0, Math.PI * 2); ctx.fill();
-      for (let arm = 0; arm < 2; arm++) {
-        ctx.beginPath();
-        for (let i = 0; i <= 80; i++) {
-          const t = i / 80, radius = width * (1 - t) + 1, angle = time * 3.6 + arm * Math.PI + t * Math.PI * 3;
-          const px = x + Math.cos(angle) * radius, py = y + 2 + Math.sin(angle) * radius * .25 + t * depth;
-          if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
-        }
-        ctx.strokeStyle = arm ? '#9bc7a9b3' : '#d1e7d7b3'; ctx.lineWidth = arm ? .85 : 1.1; ctx.stroke();
-      }
-      ctx.restore();
-    }
-    ctx.globalAlpha = 1;
-  }
   function tick(now) {
     const dt = previous ? Math.min(.04, (now - previous) / 1000) : 0; previous = now;
     let intensity = ease(clamp((now - rainStarted) / 300, 0, 1));
     if (animation) {
       const progress = motion.matches ? 1 : clamp((now - animation.start) / animation.duration, 0, 1);
-      paint(interpolate(animation.from, animation.to, animation.amountTangent, progress), animation.goal, interpolate(animation.fromLevel, animation.toLevel, animation.levelTangent, progress));
+      const amount = interpolate(animation.from, animation.to, animation.amountTangent, progress);
+      let waterLevel = interpolate(animation.fromLevel, animation.toLevel, animation.levelTangent, progress);
+      // 超额记录先减回目标，球体仍保持满水；低于目标后才连续露出水面。
+      if (animation.mode === 'drain' && animation.from >= animation.goal && animation.to < animation.goal) {
+        const remaining = clamp((animation.goal - amount) / (animation.goal - animation.to), 0, 1);
+        waterLevel = Math.min(0, animation.fromLevel) + (animation.toLevel - Math.min(0, animation.fromLevel)) * remaining;
+      }
+      paint(amount, animation.goal, waterLevel);
       if (!saving) intensity *= 1 - ease(clamp((progress - .82) / .18, 0, 1));
-      if (displayedAmount >= displayedGoal) { setRain(false); rain.hidden = true; vortex.hidden = true; }
+      if (displayedAmount >= displayedGoal) { setRain(false); rain.hidden = true; }
       if (progress >= 1) {
         if (saving) { animation = undefined; }
         else { stopEffects(); const value = summary(state); paint(value.amount, value.goal); return; }
       }
     }
-    if (now >= vortexUntil) vortex.hidden = true;
-    if (!vortex.hidden) drawVortex(now, ease(clamp((now - vortexStarted) / 300, 0, 1)) * ease(clamp((vortexUntil - now) / 1300, 0, 1)));
     if (!rain.hidden) drawRain(now, dt, intensity);
     if (saving || animation) frame = requestAnimationFrame(tick);
   }
   function startEffects(kind = 'rain') {
     cancelAnimationFrame(frame); previous = 0;
-    if (kind === 'vortex') { vortexStarted = performance.now(); vortexUntil = vortexStarted + 8200; vortex.hidden = motion.matches; }
-    else { rainStarted = performance.now(); rain.hidden = motion.matches; setRain(!motion.matches); }
+    if (kind === 'intro') introUntil = performance.now() + 8200;
+    else if (kind === 'rain') { rainStarted = performance.now(); rain.hidden = motion.matches; setRain(!motion.matches); }
     drops = Array.from({length:48}, () => {
       const size = .65 + Math.random() * .8;
       return {x:10 + Math.random() * 104, y:-8 - Math.random() * 16, size, opacity:.45 + size * .35, speed:65 + size * 55, drift:(Math.random() - .5) * 5, wait:Math.random() * .35};
@@ -172,10 +156,10 @@
   function startIntro(value) {
     introPending = false;
     if (value.amount <= 0 || motion.matches) { paint(value.amount, value.goal); return; }
-    paint(0, value.goal, 100); beginFill(value, 100); startEffects('vortex');
+    paint(0, value.goal, 100); beginFill(value, 100); startEffects('intro');
   }
-  function beginFill(target, fromLevel) {
-    const now = performance.now(), old = animation, duration = 8000, toLevel = level(target.amount, target.goal);
+  function beginFill(target, fromLevel, mode = 'fill') {
+    const now = performance.now(), old = animation, duration = mode === 'drain' ? 3600 : 8000, toLevel = level(target.amount, target.goal);
     const t = old ? clamp((now - old.start) / old.duration, 0, 1) : 0;
     const tangent = (from, to, previousFrom, previousTo, previousTangent) => {
       if (!old) return 0;
@@ -183,17 +167,18 @@
       return Math.sign(to - from) * clamp(velocity * Math.sign(to - from) * duration, 0, Math.abs(to - from) * 3);
     };
     // 追加饮水时保留当前上升速度，用单调曲线接到新终点，不倒退或重新从静止起步。
-    animation = {from:displayedAmount, to:target.amount, goal:target.goal, fromLevel, toLevel, start:now + (old ? 0 : 200), duration,
+    animation = {from:displayedAmount, to:target.amount, goal:target.goal, fromLevel, toLevel, start:now + (old || mode === 'drain' ? 0 : 200), duration, mode,
       amountTangent:tangent(displayedAmount, target.amount, old?.from, old?.to, old?.amountTangent),
       levelTangent:tangent(fromLevel, toLevel, old?.fromLevel, old?.toLevel, old?.levelTangent)};
     // 水位与数字共享时钟，首次打开和双击加水都从当前显示值平缓增长。
     ball.classList.add('is-filling'); ball.setAttribute('aria-busy', 'true');
+    ball.dataset.draining = String(mode === 'drain');
     paint(displayedAmount, target.goal, fromLevel);
   }
   const api = window.__TAURI__;
   if (!api) return;
   async function addDrink() {
-    if (!state || saving || animation && vortex.hidden || performance.now() < dragUntil) return;
+    if (!state || saving || animation && animation.mode !== 'drain' && performance.now() >= introUntil || performance.now() < dragUntil) return;
     const origin = summary(state).key;
     const alreadyFull = displayedAmount >= displayedGoal;
     const rainWasActive = raining;
@@ -204,11 +189,11 @@
       saving = false;
       if (summary(state).key !== origin || summary(next).key !== origin) { stopEffects(); const current = summary(state); paint(current.amount, current.goal); return; }
       state = next; const target = summary(next);
-      if (alreadyFull || motion.matches || document.hidden) { stopEffects(); paint(target.amount, target.goal); return; }
-      beginFill(target, new DOMMatrixReadOnly(getComputedStyle(water).transform).m42 / 124 * 100);
+      if (alreadyFull && target.amount >= target.goal || motion.matches || document.hidden) { stopEffects(); paint(target.amount, target.goal); return; }
+      beginFill(target, new DOMMatrixReadOnly(getComputedStyle(water).transform).m42 / 124 * 100, target.amount < displayedAmount ? 'drain' : 'fill');
     } catch (error) {
       saving = false; errorUntil = performance.now() + 3000;
-      if (animation && !vortex.hidden) {
+      if (animation && (animation.mode === 'drain' || performance.now() < introUntil)) {
         if (!rainWasActive) { setRain(false); rain.hidden = true; drops = []; splashes = []; }
         paint(displayedAmount, displayedGoal, new DOMMatrixReadOnly(getComputedStyle(water).transform).m42 / 124 * 100);
       } else { stopEffects(); const current = summary(state); paint(current.amount, current.goal); }

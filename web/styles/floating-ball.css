@@ -12,6 +12,9 @@ body { position: relative; display: grid; place-items: center; }
 .wave-front { animation: flow 3.8s linear infinite; }
 .water-ball[data-empty="true"] .water { visibility: hidden; }
 .water-ball[data-full="true"] .water { transform: translateY(-12%); }
+.water-ball[data-full="true"] { background: linear-gradient(#78ad90, #237b63); }
+.water-ball[data-full="true"] .wave { visibility: hidden; animation: none; }
+.water-ball[data-full="true"] .shine { background: none; }
 .water-ball.is-filling[data-full="true"] .water { transform: translateY(var(--level)); }
 .shine { position: absolute; inset: 0; z-index: 2; border-radius: inherit; box-shadow: inset -4px -5px 9px #316b5320; background: radial-gradient(ellipse at 32% 25%, #ffffff40, transparent 24%); pointer-events: none; }
 .readout { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 21px; gap: 2px; color: #304b38; text-shadow: 0 1px 3px #ffffffb3; pointer-events: none; }
@@ -22,5 +25,4 @@ body { position: relative; display: grid; place-items: center; }
 @media (prefers-reduced-motion: reduce) { .wave { animation: none; } .water { transition: none; } }
 
 #fish-canvas { position: absolute; inset: 0; width: 124px; height: 124px; z-index: 2; pointer-events: none; }
-#fish-entry-canvas { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 144px; height: 144px; z-index: 4; pointer-events: none; }
-#rain-canvas, #vortex-canvas { position: absolute; inset: 0; width: 124px; height: 124px; z-index: 1; pointer-events: none; }
+#rain-canvas { position: absolute; inset: 0; width: 124px; height: 124px; z-index: 1; pointer-events: none; }
