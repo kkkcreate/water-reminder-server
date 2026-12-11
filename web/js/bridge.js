@@ -3,6 +3,7 @@ const invoke = async (command, args) => { try { return await window.__TAURI__.co
 window.water = {
  desktop: true,
  floatingBallStatus:()=>invoke('floating_ball_status'),setFloatingBall:enabled=>invoke('set_floating_ball',{enabled}),
+ floatingBallAmount:()=>invoke('floating_ball_amount'),setFloatingBallAmount:amount=>invoke('set_floating_ball_amount',{amount}),
  updateStatus:()=>invoke('update_status'),acknowledgeUpdate:()=>invoke('acknowledge_update'),checkUpdate:()=>invoke('check_update'),downloadUpdate:()=>invoke('download_update'),installUpdate:()=>invoke('install_update'),
  setAutomaticUpdates:enabled=>invoke('set_automatic_updates',{enabled}),
  onUpdateProgress:async fn=>window.__TAURI__.event.listen('update-progress',event=>fn(event.payload)),
@@ -36,6 +37,14 @@ window.addEventListener('DOMContentLoaded',async()=>{
   }
   const originalBall=await window.water.floatingBallStatus();
   for(const enabled of [true,false,originalBall]){await window.water.setFloatingBall(enabled);if(await window.water.floatingBallStatus()!==enabled)throw Error('悬浮球开关未保存');}
+  const originalBallAmount=await window.water.floatingBallAmount();
+  await window.water.setFloatingBallAmount(275);
+  if(await window.water.floatingBallAmount()!==275)throw Error('悬浮球加水量未保存');
+  const beforeBallAdd=await window.water.getState(),afterBallAdd=await invoke('add_floating_ball_water',{expectedAccount:null});
+  if(afterBallAdd.records.length!==beforeBallAdd.records.length+1||afterBallAdd.records.at(-1).amount!==275)throw Error('悬浮球加水量未应用到实际记录');
+  await window.water.remove(afterBallAdd.records.at(-1).id);await window.water.setFloatingBallAmount(originalBallAmount);
+  let wrongAccountRejected=false;try{await invoke('add_floating_ball_water',{expectedAccount:999999});}catch{wrongAccountRejected=true;}
+  if(!wrongAccountRejected||(await window.water.getState()).records.length!==beforeBallAdd.records.length)throw Error('悬浮球账户切换保护未生效');
   const originalUpdate=(await window.water.updateStatus()).automatic;
   await window.water.setAutomaticUpdates(false);if((await window.water.updateStatus()).automatic!==false)throw Error('关闭自动更新未保存');
   await window.water.setAutomaticUpdates(true);if((await window.water.updateStatus()).automatic!==true)throw Error('开启自动更新未保存');

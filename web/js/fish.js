@@ -8,7 +8,22 @@
    this.random=random;this.x=62;this.y=93;this.angle=0;this.turnRate=0;this.speed=14;this.vx=14;this.vy=0;
    this.phase=0;this.time=0;this.nextTurn=0;this.nextJump=10+random()*14;this.mode='swim';this.modeTime=0;
    this.target={x:75,y:94};this.surface=62;this.scale=1;this.visible=true;this.ripples=[];this.drops=[];
-   this.bend=0;this.turnIntent=0;this.waveAmplitude=.72;this.beat=8;this.spine=[];this.updateSpine(0);
+   this.bend=0;this.turnIntent=0;this.waveAmplitude=.72;this.beat=8;this.raining=false;this.returnAfterRain=false;this.spine=[];this.updateSpine(0);
+  }
+  setRaining(value){
+   if(this.raining===value)return;
+   this.raining=value;
+   if(value){
+    this.returnAfterRain=false;
+    this.nextJump=this.time+.15;
+    this.target={x:62,y:Math.min(103,Math.max(25,this.surface+18))};this.nextTurn=this.time+2;
+   }else{
+    this.nextJump=this.time+18+this.random()*24;
+    // 已经跃出时先完成入水；仍在水下准备时则自然转向深处。
+    if(this.mode==='prepare'||this.mode==='burst'&&!this.noseExited)this.enter('swim');
+    this.returnAfterRain=this.mode!=='swim';
+    this.target={x:52+this.random()*20,y:Math.min(102,Math.max(84,this.surface+25))};this.nextTurn=this.time+3;
+   }
   }
   updateSpine(dt,still=false){
    // 身体行波独立于移动路线；转向曲率提前建立，再由躯干带动尾部展开。
@@ -94,13 +109,15 @@
   }
   step(delta,surface,reduced=false){
    const dt=Math.min(.04,Math.max(0,delta));this.surface=surface;
+   const wasVisible=this.visible;
    this.visible=surface<106;this.scale=clamp((124-surface)/48,.45,1);
+   if(this.raining&&this.visible&&!wasVisible)this.nextJump=this.time+.2;
    if(!this.visible){this.enter('swim');this.nextJump=this.time+12;this.ripples=[];this.drops=[];return;}
    if(reduced){this.x=62;this.y=Math.max(87,surface+9);this.angle=0;this.turnRate=0;this.turnIntent=0;this.speed=14;this.vx=14;this.vy=0;this.beat=8;this.phase=0;this.enter('swim');this.ripples=[];this.drops=[];this.updateSpine(0,true);return;}
    this.time+=dt;this.modeTime+=dt;
    this.ripples=this.ripples.filter(r=>(r.age+=dt)<.9);
    this.drops=this.drops.filter(d=>{d.age+=dt;d.x+=d.vx*dt;d.y+=d.vy*dt;d.vy+=150*dt;return d.age<.6&&d.y<surface+1;});
-   const canJump=surface>36&&surface<78;
+   const canJump=this.raining?surface>32&&surface<102:surface>36&&surface<78;
    if(['prepare','burst'].includes(this.mode)&&(!canJump||this.modeTime>12)){
     this.enter('swim');this.nextJump=this.time+12;this.nextTurn=0;
    }
@@ -120,12 +137,19 @@
     this.vy=this.vy*damping+Math.sin(this.angle)*14*(1-damping);
     this.speed=Math.hypot(this.vx,this.vy);this.x+=this.vx*dt;this.y+=this.vy*dt;
     if(this.modeTime>.65&&wet===1&&this.speed<23){
-     this.enter('swim');this.turnIntent=0;this.nextJump=this.time+18+this.random()*24;this.nextTurn=0;
+     this.enter('swim');this.turnIntent=0;
+     // 两次跃起之间先向水下游一段，保留随机停留时间，避免连续弹跳。
+     this.nextJump=this.time+(this.raining?1.1+this.random()*.8:18+this.random()*24);
+     this.nextTurn=0;
+     if(this.raining||this.returnAfterRain){
+      this.target={x:48+this.random()*28,y:Math.min(103,Math.max(this.returnAfterRain?84:0,surface+22+this.random()*8))};
+      this.nextTurn=this.time+(this.raining?1.1:3);this.returnAfterRain=false;
+     }
     }
    }else{
     if(this.mode==='swim'&&this.time>=this.nextJump&&canJump){
      this.enter('prepare');this.jumpDirection=this.x>62?-1:1;
-     this.target={x:62-this.jumpDirection*15,y:surface+22};
+     this.target=this.raining?{x:62-this.jumpDirection*12*this.scale,y:Math.min(103,surface+20*this.scale)}:{x:62-this.jumpDirection*15,y:surface+22};
     }
     if(this.mode==='swim'&&(this.time>=this.nextTurn||Math.hypot(this.target.x-this.x,this.target.y-this.y)<8)){
      this.chooseTarget(surface);this.nextTurn=this.time+2.4+this.random()*3;this.cruiseSpeed=11+this.random()*9;
@@ -133,25 +157,26 @@
     let desiredAngle=Math.atan2(this.target.y-this.y,this.target.x-this.x);
     let desiredSpeed=(this.cruiseSpeed||15)*(.88+.12*Math.sin(this.time*1.7));
     if(this.mode==='prepare'){
-     desiredSpeed=15;
+     desiredSpeed=this.raining?Math.min(32,Math.max(7,Math.hypot(this.target.x-this.x,this.target.y-this.y)*2)):15;
+     if(this.raining&&Math.abs(wrap(desiredAngle-this.angle))>1)desiredSpeed=8;
      if(Math.hypot(this.target.x-this.x,this.target.y-this.y)<6){this.enter('burst');}
     }
     if(this.mode==='burst'){
      // 先在水下转向并摆尾加速，真正越过水面才切换为空中运动，不重设坐标。
      desiredAngle=Math.atan2(-1,this.jumpDirection*.42);
      const aligned=Math.abs(wrap(desiredAngle-this.angle))<.3;
-     desiredSpeed=aligned?clamp(64+(surface-40)*.4,64,78):10;
+     desiredSpeed=aligned?clamp(64+(surface-40)*.4,64,78)*(this.raining?Math.sqrt(this.scale):1):10;
     }
     if(this.mode==='swim'||this.mode==='prepare'){
      // 根据前方距离提前绕开球壁和水面，不依靠碰壁后反弹或瞬间翻面。
-     const look=12*this.scale+this.speed*.6;
+     const look=this.raining&&this.mode==='prepare'?6*this.scale+this.speed*.15:12*this.scale+this.speed*.6;
      const px=this.x+Math.cos(this.angle)*look,py=this.y+Math.sin(this.angle)*look;
      if(Math.hypot(px-62,py-62)>46||py<surface+8*this.scale){
       const safeY=Math.min(103,Math.max(surface+18,78));
-      desiredAngle=Math.atan2(safeY-this.y,62-this.x);desiredSpeed=Math.min(desiredSpeed,12);
+      desiredAngle=Math.atan2(safeY-this.y,62-this.x);desiredSpeed=Math.min(desiredSpeed,this.raining?20:12);
      }
     }
-    this.steer(desiredAngle,desiredSpeed,dt,this.mode==='burst'?3.5:2.8);
+    this.steer(desiredAngle,desiredSpeed,dt,this.mode==='burst'?3.5:this.raining&&this.mode==='prepare'?4:2.8);
     this.x+=this.vx*dt;this.y+=this.vy*dt;
     if(this.mode==='swim'||this.mode==='prepare'){
      const radius=54-2*this.scale;
@@ -160,6 +185,10 @@
      const distance=Math.hypot(this.x-62,this.y-62);
      if(distance>radius){this.x=62+(this.x-62)*radius/distance;this.y=62+(this.y-62)*radius/distance;}
     }
+   }
+   if(this.mode==='dive'){
+    const radius=54-2*this.scale,distance=Math.hypot(this.x-62,this.y-62);
+    if(distance>radius){this.x=62+(this.x-62)*radius/distance;this.y=62+(this.y-62)*radius/distance;}
    }
    const beat=this.mode==='jump'?6:this.mode==='burst'?19:5+this.speed*.25;
    this.beat+=(beat-this.beat)*(1-Math.exp(-dt*8));this.phase+=dt*this.beat;
@@ -213,6 +242,7 @@
  window.FishMotion=FishMotion;
  const canvas=document.getElementById('fish-canvas');if(!canvas)return;
  const context=canvas.getContext('2d'),fish=new FishMotion(),motion=matchMedia('(prefers-reduced-motion: reduce)');
+ window.addEventListener('water-rain',event=>fish.setRaining(event.detail.raining&&!motion.matches));
  const water=document.querySelector('.water'),ball=document.getElementById('water-ball');
  let previous=0,frame;
  function draw(now){
