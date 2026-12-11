@@ -58,7 +58,10 @@ jobs:
           # 已有版本由 GitHub 拒绝重复创建；不覆盖旧附件或移动标签。
           gh release create "$VERSION" artifact/qingyin-server-image.tar.gz artifact/qingyin-server-image.tar.gz.sha256 artifact/reset-admin-password.sh \
             --repo "$REPO" --target "$COMMIT" --title "$VERSION" --generate-notes --draft
-          gh release edit "$VERSION" --repo "$REPO" --draft=false --latest
+          # 通过草稿 ID 发布，避免按尚未创建的标签查找草稿时返回 404。
+          release_id=$(gh api "repos/$REPO/releases?per_page=10" --jq '.[] | select(.tag_name == env.VERSION and .draft == true and .target_commitish == env.COMMIT) | .id')
+          [[ "$release_id" =~ ^[0-9]+$ ]] || exit 1
+          gh api --method PATCH "repos/$REPO/releases/$release_id" -F draft=false -f make_latest=true
   deploy:
     needs: publish
     uses: ./.github/workflows/deploy.yml

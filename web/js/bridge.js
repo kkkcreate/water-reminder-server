@@ -4,6 +4,7 @@ window.water = {
  desktop: true,
  floatingBallStatus:()=>invoke('floating_ball_status'),setFloatingBall:enabled=>invoke('set_floating_ball',{enabled}),
  floatingBallAmount:()=>invoke('floating_ball_amount'),setFloatingBallAmount:amount=>invoke('set_floating_ball_amount',{amount}),
+ watchRelease:version=>invoke('watch_release',{version}),
  updateStatus:()=>invoke('update_status'),acknowledgeUpdate:()=>invoke('acknowledge_update'),checkUpdate:()=>invoke('check_update'),downloadUpdate:()=>invoke('download_update'),installUpdate:()=>invoke('install_update'),
  setAutomaticUpdates:enabled=>invoke('set_automatic_updates',{enabled}),
  onUpdateProgress:async fn=>window.__TAURI__.event.listen('update-progress',event=>fn(event.payload)),

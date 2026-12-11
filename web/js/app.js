@@ -157,6 +157,6 @@ window.water.subscribe(next=>{
   state=next;lastDay=key();if(changed&&page!=='settings')render();else if($('reminder-status'))$('reminder-status').textContent=reminderText();
 });
 document.querySelector('.brand').addEventListener('click',event=>{event.preventDefault();navigatePage('today');});
-run(async()=>{state=await window.water.getState();if(state.runtime.authNotice){page='account';syncPageUrl(true);}render();if(!state.runtime.smoke){startAutomaticUpdates();startBrowserNotifications();}});
+run(async()=>{state=await window.water.getState();if(state.runtime.authNotice){page='account';syncPageUrl(true);}render();if(!state.runtime.smoke){startAutomaticUpdates();startReleaseWatch();startBrowserNotifications();}});
 
 setInterval(()=>{if(state&&$("reminder-status"))$("reminder-status").textContent=reminderText();},1000);

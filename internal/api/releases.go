@@ -133,7 +133,7 @@ func (c *releaseCache) latest(ctx context.Context) (desktopRelease, error) {
 		}
 	}
 	c.data = &result
-	c.expires = time.Now().Add(5 * time.Minute)
+	c.expires = time.Now().Add(2 * time.Minute)
 	return result, nil
 }
 func (s *Server) desktopRelease(w http.ResponseWriter, r *http.Request) {

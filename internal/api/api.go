@@ -72,6 +72,7 @@ func New(db *sql.DB, c Config) http.Handler {
 	m.Handle("GET /api/admin/github", s.admin(http.HandlerFunc(s.githubSettings)))
 	m.Handle("PUT /api/admin/github", s.admin(http.HandlerFunc(s.githubSettings)))
 	m.HandleFunc("GET /api/releases/desktop", s.desktopRelease)
+	m.HandleFunc("GET /api/releases/watch", s.watchRelease)
 	m.HandleFunc("GET /api/updates/windows-x86_64", s.desktopUpdate)
 	m.HandleFunc("POST /api/auth/register", s.register)
 	m.HandleFunc("POST /api/auth/email-code", s.sendCode)
@@ -187,7 +188,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "数据库不可用")
 		return
 	}
-	respond(w, 200, map[string]any{"ok": true, "rememberLoginDays": 30, "version": "3.9.2"})
+	respond(w, 200, map[string]any{"ok": true, "rememberLoginDays": 30, "version": applicationVersion})
 }
 func token(r *http.Request) string {
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
