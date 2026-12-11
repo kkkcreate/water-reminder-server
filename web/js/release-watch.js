@@ -59,7 +59,7 @@ async function startReleaseWatch(){
     if(!validReleaseVersion(version))throw Error('版本通知格式无效');
     known=version;
     // 回滚部署不提示降级；同一个版本的重复通知也不重复检查或下载。
-    if(newerRelease(version,notifiedRelease||installed)){notifiedRelease=version;if(desktop&&newerRelease(version,releaseState.latest?.version))releaseState.ready=false;renderReleaseNotification();processReleaseNotification();}
+    if(newerRelease(version,notifiedRelease||installed)){notifiedRelease=version;if(desktop&&newerRelease(version,releaseState.latest?.version))releaseState.ready=false;if(desktop)renderRelease();else renderReleaseNotification();processReleaseNotification();}
    }
    failures=0;
   }catch{failures++;}
