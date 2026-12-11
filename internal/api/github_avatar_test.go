@@ -103,15 +103,8 @@ func TestGithubAvatarImportIntegration(t *testing.T) {
 	if _, err := db.Exec("UPDATE user_avatars SET image='' WHERE user_id=?", user); err != nil {
 		t.Fatal(err)
 	}
-	s.importGithubAvatar(ctx, user, url)
-	if read() != "" {
-		t.Fatal("主动删除的头像不应自动恢复")
-	}
-	if _, err := db.Exec("DELETE FROM user_avatars WHERE user_id=?", user); err != nil {
-		t.Fatal(err)
-	}
 	s.githubAvatar = func(context.Context, string) (string, error) {
-		if _, err := db.Exec("INSERT INTO user_avatars(user_id,image) VALUES(?,?)", user, testAvatar()); err != nil {
+		if _, err := db.Exec("UPDATE user_avatars SET image=? WHERE user_id=?", testAvatar(), user); err != nil {
 			t.Fatal(err)
 		}
 		return avatar, nil

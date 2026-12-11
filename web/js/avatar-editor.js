@@ -1,6 +1,6 @@
 let avatarSaving=false;
 function avatarEditorMarkup(user){
- return `<div class="avatar-edit-wrap">${avatarMarkup(user,true)}<button class="secondary avatar-edit-button" id="edit-avatar" aria-label="编辑头像" aria-haspopup="menu" aria-expanded="false" aria-controls="avatar-edit-menu" ${avatarSaving?'disabled':''}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12.5 3.5 4 4M3 17l4.5-1 10-10a2.8 2.8 0 0 0-4-4l-10 10L3 17Z"/></svg>编辑</button><div class="account-menu avatar-edit-menu" id="avatar-edit-menu" role="menu" aria-label="编辑头像" hidden><button role="menuitem" id="upload-avatar">更换头像</button><button role="menuitem" id="remove-avatar" ${user.avatar?'':'disabled'}>删除头像</button></div></div>`;
+ return `<div class="avatar-edit-wrap">${avatarMarkup(user,true)}<button class="secondary avatar-edit-button" id="edit-avatar" aria-label="编辑头像" aria-haspopup="menu" aria-expanded="false" aria-controls="avatar-edit-menu" ${avatarSaving?'disabled':''}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12.5 3.5 4 4M3 17l4.5-1 10-10a2.8 2.8 0 0 0-4-4l-10 10L3 17Z"/></svg>编辑</button><div class="account-menu avatar-edit-menu" id="avatar-edit-menu" role="menu" aria-label="编辑头像" hidden><button role="menuitem" id="upload-avatar">更换头像</button></div></div>`;
 }
 function closeAvatarEditor(focus=false){
  const menu=document.getElementById('avatar-edit-menu'),button=document.getElementById('edit-avatar');
@@ -26,16 +26,15 @@ function bindAvatarEditor(){
   if(avatarSaving||state.account?.user.id!==expected)return;
   avatarSaving=true;button.disabled=true;closeAvatarEditor();
   try{
-   const image=file?await prepareAvatar(file):'';
+   const image=await prepareAvatar(file);
    if(state.account?.user.id!==expected)return;
    const next=await window.water.cloud('avatar',{image});
    if(state.account?.user.id!==expected)return;
-   state=next;render();toast(file?'头像已更新':'头像已删除');
+   state=next;render();toast('头像已更新');
   }catch(error){toast(error.message||String(error));}
   finally{avatarSaving=false;const current=$('edit-avatar');if(current)current.disabled=false;fileInput.value='';}
  };
  $('upload-avatar').onclick=()=>{closeAvatarEditor(true);fileInput.click();};
- $('remove-avatar').onclick=()=>save(null);
  fileInput.onchange=()=>{const file=fileInput.files[0];if(file)save(file);};
 }
 document.addEventListener('pointerdown',event=>{if(!event.target.closest('.avatar-edit-wrap'))closeAvatarEditor();});

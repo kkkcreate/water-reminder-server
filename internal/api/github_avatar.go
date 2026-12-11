@@ -52,7 +52,7 @@ func (s *Server) importGithubAvatar(ctx context.Context, user uint64, address st
 		return
 	}
 	var exists bool
-	if err := s.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM user_avatars WHERE user_id=?)", user).Scan(&exists); err != nil || exists {
+	if err := s.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM user_avatars WHERE user_id=? AND image<>'')", user).Scan(&exists); err != nil || exists {
 		return
 	}
 	fetch := s.githubAvatar
@@ -65,8 +65,8 @@ func (s *Server) importGithubAvatar(ctx context.Context, user uint64, address st
 		log.Print("GitHub 头像导入暂未完成，已保留默认头像")
 		return
 	}
-	// 已有记录包括主动删除的空头像；下载期间的更换或删除同样不能覆盖。
-	if _, err = s.DB.ExecContext(ctx, "INSERT INTO user_avatars(user_id,image) VALUES(?,?) ON DUPLICATE KEY UPDATE user_id=user_id", user, avatar); err != nil {
+	// 原子条件更新避免覆盖下载期间用户刚上传的头像。
+	if _, err = s.DB.ExecContext(ctx, "INSERT INTO user_avatars(user_id,image) VALUES(?,?) ON DUPLICATE KEY UPDATE image=IF(image='',?,image)", user, avatar, avatar); err != nil {
 		log.Print("GitHub 头像保存暂未完成")
 	}
 }

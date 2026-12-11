@@ -143,18 +143,6 @@ func TestMultiuserIntegration(t *testing.T) {
 	if otherUser.Avatar != "" {
 		t.Fatal("头像修改了其他账户")
 	}
-	call("PUT", "/api/me/avatar", a, map[string]any{}, 400)
-	call("PUT", "/api/me/avatar", a, map[string]any{"image": nil}, 400)
-	if !bytes.Contains(call("GET", "/api/me", a, nil, 200), []byte(avatarUser.Avatar)) {
-		t.Fatal("缺少头像字段不能清除已有头像")
-	}
-	call("PUT", "/api/me/avatar", a, map[string]string{"image": ""}, 200)
-	var cleared User
-	json.Unmarshal(call("GET", "/api/me", a, nil, 200), &cleared)
-	if cleared.Avatar != "" {
-		t.Fatal("删除头像未持久化")
-	}
-	call("PUT", "/api/me/avatar", a, map[string]string{"image": testAvatar()}, 200)
 	call("POST", "/api/auth/email-code", "", map[string]string{"email": "first@example.test", "purpose": "register"}, 429)
 	call("POST", "/api/auth/register", "", credentials("first@example.test", "correct-password-123", mail.code("first@example.test", "register")), 400)
 	call("POST", "/api/auth/login", "", credentials("first@example.test", "incorrect-password", ""), 401)

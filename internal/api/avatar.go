@@ -52,22 +52,13 @@ func normalizeAvatar(value string) (string, error) {
 
 func (s *Server) avatar(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Image *string `json:"image"`
+		Image string `json:"image"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 360000)
 	if !decode(w, r, &body) {
 		return
 	}
-	if body.Image == nil {
-		fail(w, 400, "请提供头像")
-		return
-	}
-	var avatar string
-	var err error
-	// 显式传入空字符串表示删除，保留空头像记录以尊重用户的选择。
-	if *body.Image != "" {
-		avatar, err = normalizeAvatar(*body.Image)
-	}
+	avatar, err := normalizeAvatar(body.Image)
 	if err != nil {
 		fail(w, 400, err.Error())
 		return
