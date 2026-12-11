@@ -11,9 +11,9 @@ function renderReleaseNotification(){
  button.hidden=false;
  if(window.water.desktop){
   // 自动更新只在安装包准备好后提示，检查、下载和重试均留在后台。
-  if(releaseState.automatic&&!releaseState.ready){button.hidden=true;document.querySelector('nav [data-page="download"]')?.classList.remove('has-update');return;}
-  button.textContent=releaseState.ready?'重启并更新':releaseState.busy?'正在准备更新…':`发现新版本 v${notifiedRelease}`;
-  button.onclick=releaseState.ready?confirmUpdate:()=>document.querySelector('nav [data-page="download"]').click();
+  if(releaseState.automatic&&!isUpdateReady()){button.hidden=true;document.querySelector('nav [data-page="download"]')?.classList.remove('has-update');return;}
+  button.textContent=isUpdateReady()?'重启并更新':releaseState.busy?'正在准备更新…':`发现新版本 v${notifiedRelease}`;
+  button.onclick=isUpdateReady()?confirmUpdate:()=>document.querySelector('nav [data-page="download"]').click();
   document.querySelector('nav [data-page="download"]')?.classList.add('has-update');
  }else{
   button.textContent=`发现新版本 v${notifiedRelease}，刷新更新`;
@@ -22,7 +22,7 @@ function renderReleaseNotification(){
 }
 async function processReleaseNotification(){
  clearTimeout(releaseNotificationTimer);
- if(!window.water.desktop||!notifiedRelease||(releaseState.ready&&!newerRelease(notifiedRelease,releaseState.latest?.version)))return;
+ if(!window.water.desktop||!notifiedRelease||isUpdateReady())return;
  // 手动检查、下载或设置保存结束后再处理通知，避免并发更新相互覆盖。
  if(!releaseState.preferenceReady||releaseState.busy||releaseState.preferenceSaving||autoUpdateRunning||installUpdateRunning){releaseNotificationTimer=setTimeout(processReleaseNotification,1000);return;}
  if(releaseState.automatic){await runAutomaticUpdate(true);if(releaseState.error)releaseNotificationTimer=setTimeout(processReleaseNotification,60000);}
