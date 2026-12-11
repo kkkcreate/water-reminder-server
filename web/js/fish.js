@@ -1,43 +1,76 @@
 (() => {
  const clamp=(value,min,max)=>Math.min(max,Math.max(min,value));
+ const bodyWidths=[0,1.5,2.9,3.6,3.7,3.4,2.8,2.1,1.4,.8,.45];
  const wrap=angle=>Math.atan2(Math.sin(angle),Math.cos(angle));
+ const ease=value=>{const t=clamp(value,0,1);return t*t*t*(t*(t*6-15)+10);};
  class FishMotion {
   constructor(random=Math.random){
    this.random=random;this.x=62;this.y=93;this.angle=0;this.turnRate=0;this.speed=14;this.vx=14;this.vy=0;
    this.phase=0;this.time=0;this.nextTurn=0;this.nextJump=10+random()*14;this.mode='swim';this.modeTime=0;
    this.target={x:75,y:94};this.surface=62;this.scale=1;this.visible=true;this.ripples=[];this.drops=[];
-   this.heading=0;this.previousAngle=0;this.bodyLag=.3;this.angleTrail=[{time:-1,angle:0},{time:0,angle:0}];this.spine=[];this.updateSpine(0);
+   this.bend=0;this.turnIntent=0;this.waveAmplitude=.72;this.beat=8;this.spine=[];this.updateSpine(0);
   }
   updateSpine(dt,still=false){
-   // 记录鱼头的连续朝向，让各节脊椎依次跟随过去的姿态，而不是一起旋转轮廓。
-   if(still){this.heading=this.angle;this.previousAngle=this.angle;this.angleTrail=[{time:this.time-1,angle:this.angle},{time:this.time,angle:this.angle}];}
-   this.heading+=wrap(this.angle-this.previousAngle);this.previousAngle=this.angle;
-   if(this.angleTrail.at(-1).time===this.time)this.angleTrail.at(-1).angle=this.heading;
-   else this.angleTrail.push({time:this.time,angle:this.heading});
-   while(this.angleTrail.length>2&&this.angleTrail[1].time<this.time-.8)this.angleTrail.shift();
-   const wantedLag=this.mode==='jump'||this.mode==='dive'?.34:.3;
-   this.bodyLag+=(wantedLag-this.bodyLag)*(1-Math.exp(-dt*5));
-   const sample=time=>{
-    for(let i=1;i<this.angleTrail.length;i++){
-     const a=this.angleTrail[i-1],b=this.angleTrail[i];
-     if(b.time>=time)return a.angle+(b.angle-a.angle)*clamp((time-a.time)/(b.time-a.time||1),0,1);
-    }
-    return this.heading;
-   };
-   const amplitude=still?0:this.mode==='jump'?.035:this.mode==='burst'?.27:.17;
+   // 身体行波独立于移动路线；转向曲率提前建立，再由躯干带动尾部展开。
+   let amplitude=.72,curve=-clamp(this.turnIntent*.22+this.turnRate*.28,-1.15,1.15);
+   if(this.mode==='burst')amplitude=.95;
+   if(this.mode==='jump'){
+    const progress=clamp(this.modeTime/this.flightDuration,0,1);
+    amplitude=.26;
+    curve=-this.jumpDirection*.95*Math.sin(Math.PI*progress);
+   }
+   if(this.mode==='dive'){
+    amplitude=.48;
+    curve=-this.jumpDirection*.7*Math.exp(-this.modeTime*3);
+   }
+   const blend=1-Math.exp(-dt*10);
+   this.waveAmplitude+=(amplitude-this.waveAmplitude)*blend;
+   this.bend+=(curve-this.bend)*blend;
+   if(still){this.waveAmplitude=0;this.bend=0;}
    const points=[{x:10,y:0,angle:0}],length=2.2;
    for(let i=1;i<=10;i++){
-    const u=i/10,delay=this.bodyLag*Math.pow(u,.85);
-    const lag=sample(this.time-delay)-this.heading;
-    // 摆尾波从前躯向尾部传播；入水时的短暂弯曲也按节延迟传递。
-    const wave=Math.sin(this.phase-u*4.5)*amplitude*u;
-    const age=this.modeTime-u*.055;
-    const entry=!still&&this.mode==='dive'&&age>0?Math.sin(age*12)*Math.exp(-age*5)*.2*u:0;
+    const u=i/10;
+    // 前躯稳定、后躯增幅；波峰向尾部传播，保持节长，避免橡皮筋式拉伸。
+    const wave=Math.sin(this.phase-u*5.2)*this.waveAmplitude*Math.pow(u,1.15);
+    const curl=this.bend*ease(u);
+    const age=this.modeTime-u*.06;
+    const recoil=!still&&this.mode==='dive'&&age>0?this.jumpDirection*.32*Math.sin(age*11)*Math.exp(-age*4):0;
     const previous=points[i-1];
-    const angle=previous.angle+clamp(lag+wave+entry-previous.angle,-.24,.24);
+    const angle=previous.angle+clamp(wave+curl+recoil-previous.angle,-.32,.32);
     points.push({x:previous.x-Math.cos(angle)*length,y:previous.y-Math.sin(angle)*length,angle});
    }
-   this.spine=points;
+   // 以躯干中心定位，让摆尾改变轮廓，而不是把整条鱼甩离运动轨迹。
+   const weights=[0,1,2,3,3,3,2,1,1,.5,.2];
+   const mass=weights.reduce((sum,w)=>sum+w,0);
+   const cx=points.reduce((sum,p,i)=>sum+p.x*weights[i],0)/mass;
+   const cy=points.reduce((sum,p,i)=>sum+p.y*weights[i],0)/mass;
+   this.spine=points.map(p=>({...p,x:p.x-cx,y:p.y-cy}));
+  }
+  worldPoint(point){
+   const c=Math.cos(this.angle),s=Math.sin(this.angle);
+   return {x:this.x+(point.x*c-point.y*s)*this.scale,y:this.y+(point.x*s+point.y*c)*this.scale};
+  }
+  tailTip(){
+   const root=this.spine.at(-1),angle=root.angle+Math.sin(this.phase-5.2)*this.waveAmplitude*.35;
+   return {x:root.x-Math.cos(angle)*4.5,y:root.y-Math.sin(angle)*4.5,angle};
+  }
+  contactPoints(){
+   // 检查轮廓两侧及尾鳍边缘，不能只用中心点判断整条鱼是否离水。
+   const points=this.spine.flatMap((point,i)=>[-1,1].map(side=>({
+    x:point.x-Math.sin(point.angle)*bodyWidths[i]*side,
+    y:point.y+Math.cos(point.angle)*bodyWidths[i]*side
+   })));
+   const tail=this.tailTip();
+   for(const side of [-1,1])points.push({x:tail.x-Math.sin(tail.angle)*3.8*side,y:tail.y+Math.cos(tail.angle)*3.8*side});
+   return points.map(point=>this.worldPoint(point));
+  }
+  beginFlight(){
+   this.enter('jump');this.flightAngle=this.angle;this.nextJump=Infinity;
+   const landingAngle=this.jumpDirection>0?1.12:Math.PI-1.12;
+   this.flightRotation=wrap(landingAngle-this.angle);
+   // 轨迹由出水动量决定，姿态用独立缓动曲线，不在最高点追着速度突然翻头。
+   const distance=Math.max(0,this.surface-9*this.scale-this.y);
+   this.flightDuration=(-this.vy+Math.sqrt(this.vy*this.vy+320*distance))/160;
   }
   chooseTarget(surface){
    for(let i=0;i<40;i++){
@@ -46,14 +79,15 @@
    }
    this.target={x:62,y:Math.min(102,surface+17)};
   }
-  enter(mode){this.mode=mode;this.modeTime=0;}
-  splash(strength){
-   this.ripples.push({x:this.x,age:0,strength});
-   for(let i=0;i<5;i++)this.drops.push({x:this.x,y:this.surface,vx:(this.random()-.5)*30*strength,vy:-(12+this.random()*18)*strength,age:0});
+  enter(mode){this.mode=mode;this.modeTime=0;if(mode==='burst')this.noseExited=false;}
+  splash(strength,x=this.x){
+   this.ripples.push({x,age:0,strength});
+   for(let i=0;i<5;i++)this.drops.push({x,y:this.surface,vx:(this.random()-.5)*30*strength,vy:-(12+this.random()*18)*strength,age:0});
   }
   steer(angle,speed,dt,agility=2.8){
    const desired=clamp(wrap(angle-this.angle)*2.9,-agility,agility);
-   this.turnRate+=(desired-this.turnRate)*(1-Math.exp(-dt*7));
+   this.turnIntent=desired;
+   this.turnRate+=(desired-this.turnRate)*(1-Math.exp(-dt*5));
    this.angle=wrap(this.angle+this.turnRate*dt);
    this.speed+=(speed-this.speed)*(1-Math.exp(-dt*2.8));
    this.vx=Math.cos(this.angle)*this.speed;this.vy=Math.sin(this.angle)*this.speed;
@@ -62,7 +96,7 @@
    const dt=Math.min(.04,Math.max(0,delta));this.surface=surface;
    this.visible=surface<106;this.scale=clamp((124-surface)/48,.45,1);
    if(!this.visible){this.enter('swim');this.nextJump=this.time+12;this.ripples=[];this.drops=[];return;}
-   if(reduced){this.x=62;this.y=Math.max(87,surface+9);this.angle=0;this.turnRate=0;this.phase=0;this.enter('swim');this.ripples=[];this.drops=[];this.updateSpine(0,true);return;}
+   if(reduced){this.x=62;this.y=Math.max(87,surface+9);this.angle=0;this.turnRate=0;this.turnIntent=0;this.speed=14;this.vx=14;this.vy=0;this.beat=8;this.phase=0;this.enter('swim');this.ripples=[];this.drops=[];this.updateSpine(0,true);return;}
    this.time+=dt;this.modeTime+=dt;
    this.ripples=this.ripples.filter(r=>(r.age+=dt)<.9);
    this.drops=this.drops.filter(d=>{d.age+=dt;d.x+=d.vx*dt;d.y+=d.vy*dt;d.vy+=150*dt;return d.age<.6&&d.y<surface+1;});
@@ -71,11 +105,23 @@
     this.enter('swim');this.nextJump=this.time+12;this.nextTurn=0;
    }
    if(this.mode==='jump'){
-    // 离水后沿同一条抛物线运动，保留出水动量；身体逐渐顺着速度转向入水方向。
     this.x+=this.vx*dt;this.y+=this.vy*dt+80*dt*dt;this.vy+=160*dt;
-    const rotation=clamp(wrap(Math.atan2(this.vy,this.vx)-this.angle),-6*dt,6*dt);
+    const pose=this.flightAngle+this.flightRotation*ease(this.modeTime/this.flightDuration);
+    const rotation=clamp(wrap(pose-this.angle),-8*dt,8*dt);
     this.angle=wrap(this.angle+rotation);this.turnRate=dt?rotation/dt:0;this.speed=Math.hypot(this.vx,this.vy);
-    if(this.y>=surface+1&&this.vy>0){this.enter('dive');this.splash(1);}
+   }else if(this.mode==='dive'){
+    // 鱼头接触水面后，水阻随浸入比例增加；尾巴仍在空中时不立即恢复巡游。
+    const contact=this.contactPoints(),wet=contact.filter(p=>p.y>=surface).length/contact.length;
+    const damping=Math.exp(-dt*(1.5+wet*3));
+    const targetAngle=Math.atan2(.9,this.jumpDirection);
+    this.turnRate+=(clamp(wrap(targetAngle-this.angle)*3,-2,2)-this.turnRate)*(1-Math.exp(-dt*8));
+    this.angle=wrap(this.angle+this.turnRate*dt);
+    this.vx=this.vx*damping+Math.cos(this.angle)*14*(1-damping);
+    this.vy=this.vy*damping+Math.sin(this.angle)*14*(1-damping);
+    this.speed=Math.hypot(this.vx,this.vy);this.x+=this.vx*dt;this.y+=this.vy*dt;
+    if(this.modeTime>.65&&wet===1&&this.speed<23){
+     this.enter('swim');this.turnIntent=0;this.nextJump=this.time+18+this.random()*24;this.nextTurn=0;
+    }
    }else{
     if(this.mode==='swim'&&this.time>=this.nextJump&&canJump){
      this.enter('prepare');this.jumpDirection=this.x>62?-1:1;
@@ -92,14 +138,9 @@
     }
     if(this.mode==='burst'){
      // 先在水下转向并摆尾加速，真正越过水面才切换为空中运动，不重设坐标。
-     desiredAngle=Math.atan2(-1,this.jumpDirection*.75);
+     desiredAngle=Math.atan2(-1,this.jumpDirection*.42);
      const aligned=Math.abs(wrap(desiredAngle-this.angle))<.3;
-     desiredSpeed=aligned?66:14;
-    }
-    if(this.mode==='dive'){
-     // 入水后水阻逐步消耗速度，继续向下潜一小段，再缓慢恢复巡游。
-     desiredAngle=Math.atan2(.65,this.vx<0?-1:1);desiredSpeed=13;
-     if(this.modeTime>.85&&this.speed<22){this.enter('swim');this.nextJump=this.time+18+this.random()*24;this.nextTurn=0;}
+     desiredSpeed=aligned?clamp(64+(surface-40)*.4,64,78):10;
     }
     if(this.mode==='swim'||this.mode==='prepare'){
      // 根据前方距离提前绕开球壁和水面，不依靠碰壁后反弹或瞬间翻面。
@@ -112,20 +153,26 @@
     }
     this.steer(desiredAngle,desiredSpeed,dt,this.mode==='burst'?3.5:2.8);
     this.x+=this.vx*dt;this.y+=this.vy*dt;
-    if(this.mode==='burst'&&this.y<=surface+1&&this.vy<-15){
-     this.enter('jump');this.splash(.55);this.nextJump=Infinity;
-    }
-    if(this.mode!=='jump'){
-     const radius=53-4*this.scale;
-     const minimum=surface+(['burst','dive'].includes(this.mode)?0:5*this.scale);
+    if(this.mode==='swim'||this.mode==='prepare'){
+     const radius=54-2*this.scale;
+     const minimum=surface+5*this.scale;
      this.y=clamp(this.y,minimum,62+radius);
-     const edge=Math.sqrt(Math.max(0,radius*radius-(this.y-62)**2));
-     this.x=clamp(this.x,62-edge,62+edge);
+     const distance=Math.hypot(this.x-62,this.y-62);
+     if(distance>radius){this.x=62+(this.x-62)*radius/distance;this.y=62+(this.y-62)*radius/distance;}
     }
    }
-   const beat=this.mode==='jump'?2:this.mode==='burst'?17:5+this.speed*.28;
-   this.phase+=dt*beat;
+   const beat=this.mode==='jump'?6:this.mode==='burst'?19:5+this.speed*.25;
+   this.beat+=(beat-this.beat)*(1-Math.exp(-dt*8));this.phase+=dt*this.beat;
    this.updateSpine(dt);
+   const nose=this.worldPoint(this.spine[0]);
+   if(this.mode==='burst'){
+    const contacts=this.contactPoints();
+    if(!this.noseExited&&nose.y<surface){this.noseExited=true;this.splash(.45,nose.x);}
+    if(Math.max(...contacts.map(p=>p.y))<surface&&this.vy<-15)this.beginFlight();
+   }else if(this.mode==='jump'&&this.vy>0&&nose.y>=surface){
+    this.enter('dive');this.splash(.9,nose.x);
+   }
+
   }
   draw(context){
    const surface=this.surface;
@@ -133,15 +180,14 @@
    context.fillStyle='#dceee1';for(const d of this.drops){context.globalAlpha=Math.max(0,1-d.age/.6);context.beginPath();context.arc(d.x,d.y,.8,0,Math.PI*2);context.fill();}context.globalAlpha=1;
    context.save();context.translate(this.x,this.y);context.rotate(this.angle);context.scale(this.scale,this.scale);
    // 身体两侧由脊椎法线展开，头、躯干、尾柄与鱼鳍共享同一套弯曲骨架。
-   const spine=this.spine,widths=[0,1.5,2.9,3.6,3.7,3.4,2.8,2.1,1.4,.8,.45];
+   const spine=this.spine,widths=bodyWidths;
    const offset=(point,side,distance)=>({x:point.x-Math.sin(point.angle)*distance*side,y:point.y+Math.cos(point.angle)*distance*side});
    const outline=side=>spine.map((point,i)=>offset(point,side,widths[i]));
    const smooth=points=>{
     for(let i=1;i<points.length-1;i++)context.quadraticCurveTo(points[i].x,points[i].y,(points[i].x+points[i+1].x)/2,(points[i].y+points[i+1].y)/2);
     const last=points.at(-1);context.lineTo(last.x,last.y);
    };
-   const root=spine.at(-1),tailAngle=root.angle+Math.sin(this.phase-4.7)*(this.mode==='jump'?.06:.2);
-   const tip={x:root.x-Math.cos(tailAngle)*4.5,y:root.y-Math.sin(tailAngle)*4.5,angle:tailAngle};
+   const root=spine.at(-1),tip=FishMotion.prototype.tailTip.call(this),tailAngle=tip.angle;
    const upper=offset(tip,-1,3.8),lower=offset(tip,1,3.8);
    context.fillStyle='#c99360';context.beginPath();context.moveTo(root.x,root.y);context.quadraticCurveTo((root.x+upper.x)/2,(root.y+upper.y)/2-1,upper.x,upper.y);context.quadraticCurveTo(tip.x+Math.cos(tailAngle)*1.6,tip.y+Math.sin(tailAngle)*1.6,lower.x,lower.y);context.closePath();context.fill();
    const gradient=context.createLinearGradient(0,-5,0,9);gradient.addColorStop(0,'#e4b67e');gradient.addColorStop(.55,'#f3d6a5');gradient.addColorStop(1,'#d2a470');context.fillStyle=gradient;
