@@ -252,6 +252,11 @@
   constructor(random=Math.random){this.random=random;this.fish=[];this.time=0;this.owner=null;this.preferred=0;this.raining=false;}
   reset(){this.fish=[];this.owner=null;this.preferred=0;}
   radius(fish){return 17*fish.scale;}
+  lowerEdge(fish,leaving=false){
+   const angle=Math.PI*(.25+this.random()*.5);
+   const radius=Math.max(60+this.radius(fish)+4,leaving?(fish.y-62+12)/Math.sin(angle):0);
+   return {x:62+Math.cos(angle)*radius,y:62+Math.sin(angle)*radius};
+  }
   hull(fish,ahead=0){
    // 以弯曲身体、尾鳍和胸鳍构成紧贴外形的凸包，允许并排靠近与首尾相随。
    const points=fish.contactPoints();
@@ -280,7 +285,8 @@
   }
   confine(fish,surface){
    // 将整条鱼的包围圆留在水体中，为摆尾、转身和波面起伏预留空间。
-   const radius=60-this.radius(fish),depth=surface+(fish.recovering?5*fish.scale:this.radius(fish)+2);
+   const shallow=fish.recovering||fish.mode==='prepare'||fish.mode==='burst';
+   const radius=60-this.radius(fish),depth=surface+(shallow?5*fish.scale:this.radius(fish)+2);
    const minimum=Math.min(fish.draining?Math.min(fish.y,depth):depth,62+radius);
    const distance=Math.hypot(fish.x-62,fish.y-62);
    if(distance>radius){fish.x=62+(fish.x-62)*radius/distance;fish.y=62+(fish.y-62)*radius/distance;}
@@ -290,13 +296,25 @@
   }
   spawn(index,surface,reduced){
    const fish=new FishMotion(this.random),other=this.fish[0];
-   const side=other?(other.x<62?1:-1):-1;
-   fish.id=index;fish.palette=palettes[index];fish.sizeMultiplier=.8;fish.jumpSide=index===0?-1:1;fish.scale=clamp((124-surface)/48,.45,1)*fish.sizeMultiplier;
-   fish.x=62+side*20;fish.y=Math.max(87,surface+18);this.confine(fish,surface);
+   fish.id=index;fish.palette=palettes[index];fish.sizeMultiplier=index===0 ? .8 : .9;fish.jumpSide=index===0?-1:1;fish.scale=clamp((124-surface)/48,.45,1)*fish.sizeMultiplier;
+   let start,ready=false;
+   for(let i=0;i<32;i++){
+    start=this.lowerEdge(fish);
+    fish.x=62+(start.x-62)*.6;fish.y=Math.max(87+this.random()*6,surface+this.radius(fish)+3);this.confine(fish,surface);
+    const destination=other?.entry?.end||other;
+    const origin=other?.entry?.start||other;
+    if(!destination||Math.hypot(fish.x-destination.x,fish.y-destination.y)>24&&Math.hypot(start.x-origin.x,start.y-origin.y)>this.radius(fish)+this.radius(other)+3){ready=true;break;}
+   }
+   if(!ready){
+    // 随机候选拥挤时从另一侧下缘进入，避免两条鱼在不可见区域互相等待。
+    const side=(other?.entry?.end||other).x<62?1:-1,radius=60+this.radius(fish)+4;
+    start={x:62+side*radius/Math.sqrt(2),y:62+radius/Math.sqrt(2)};
+    fish.x=62+side*32;fish.y=Math.max(87,surface+this.radius(fish)+3);this.confine(fish,surface);
+   }
    const end={x:fish.x,y:fish.y};
-   fish.angle=side>0?Math.PI:0;fish.phase=this.random()*Math.PI*2;
-   fish.entry=reduced?null:{side,startX:side>0?145:-21,end,age:0};
-   if(fish.entry)fish.x=fish.entry.startX;
+   fish.angle=Math.atan2(end.y-start.y,end.x-start.x);fish.phase=this.random()*Math.PI*2;
+   fish.entry=reduced?null:{start,control:{x:(start.x+end.x)/2+(this.random()-.5)*6,y:(start.y+end.y)/2},end,age:0};
+   if(fish.entry){fish.x=start.x;fish.y=start.y;}
    fish.setRaining(this.raining);fish.jumpAllowed=false;fish.readyAt=this.time+4.5;
    fish.avoid=(angle,speed)=>this.avoid(fish,angle,speed);
    this.fish.push(fish);
@@ -320,8 +338,8 @@
    const t=clamp(entry.age/3.2,0,1),p=ease(t);
    fish.scale=clamp((124-surface)/48,.45,1)*fish.sizeMultiplier;fish.surface=surface;
    const end={...entry.end,scale:fish.scale};this.confine(end,surface);
-   fish.x=entry.startX+(end.x-entry.startX)*p;
-   fish.y=end.y+Math.sin(Math.PI*t)*3;
+   fish.x=(1-p)**2*entry.start.x+2*(1-p)*p*entry.control.x+p*p*end.x;
+   fish.y=(1-p)**2*entry.start.y+2*(1-p)*p*entry.control.y+p*p*end.y;
    const other=this.fish.find(item=>item!==fish);
    if(other&&this.contact(fish,other).gap<2){
     fish.x=old.x;fish.y=old.y;entry.age-=dt;
@@ -361,7 +379,8 @@
      if(fish.exit){
       // 退场路线也参与让行，并延续修正后的曲线，避免下一帧又挤回同一位置。
       for(const point of [fish.exit.start,fish.exit.control,fish.exit.end]){point.x+=dx;point.y+=dy;}
-      fish.exit.end.y=Math.max(144,fish.exit.end.y);
+      const end=fish.exit.end,radius=60+this.radius(fish)+4,distance=Math.hypot(end.x-62,end.y-62);
+      if(distance<radius){end.x=62+(end.x-62)*radius/distance;end.y=62+(end.y-62)*radius/distance;}
      }else this.confine(fish,surface);
     };
     if(aFree)move(a,-nx*overlap*share,-ny*overlap*share);
@@ -378,8 +397,8 @@
     if(fish.id>=count&&!fish.exit){
      // 水量不足时沿向下弯曲的路线游出下缘，最后由圆形遮罩逐段遮住身体和尾鳍。
      fish.entry=null;fish.enter('swim');
-     const end={x:clamp(fish.x,35,89),y:144};
-     fish.exit={age:0,duration:clamp((144-fish.y)/65,.5,1.4),start:{x:fish.x,y:fish.y},control:{x:fish.x+Math.cos(fish.angle)*10,y:fish.y+10},end};
+     const end=this.lowerEdge(fish,true);
+     fish.exit={age:0,duration:clamp(Math.hypot(end.x-fish.x,end.y-fish.y)/65,.6,1.5),start:{x:fish.x,y:fish.y},control:{x:fish.x+(end.x-fish.x)*.45,y:fish.y+Math.max(8,(end.y-fish.y)*.4)},end};
      if(this.owner===fish)this.owner=null;
     }else if(fish.id<count&&fish.exit&&Math.hypot(fish.x-62,fish.y-62)<48){fish.exit=null;fish.readyAt=this.time+2;}
    }
