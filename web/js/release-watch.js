@@ -10,6 +10,8 @@ function renderReleaseNotification(){
  const button=$('update-ready');if(!button)return;
  button.hidden=false;
  if(window.water.desktop){
+  // 自动更新只在安装包准备好后提示，检查、下载和重试均留在后台。
+  if(releaseState.automatic&&!releaseState.ready){button.hidden=true;document.querySelector('nav [data-page="download"]')?.classList.remove('has-update');return;}
   button.textContent=releaseState.ready?'重启并更新':releaseState.busy?'正在准备更新…':`发现新版本 v${notifiedRelease}`;
   button.onclick=releaseState.ready?confirmUpdate:()=>document.querySelector('nav [data-page="download"]').click();
   document.querySelector('nav [data-page="download"]')?.classList.add('has-update');
