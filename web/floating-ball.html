@@ -4,11 +4,12 @@
 <body>
 <div id="water-ball" class="water-ball" role="progressbar" aria-label="今日饮水进度，按住拖动" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" title="按住拖动 · 在偏好设置中关闭">
   <div class="water" aria-hidden="true">
-    <svg class="wave wave-back" viewBox="0 0 248 140" preserveAspectRatio="none"><path d="M0 8 Q31 -4 62 8 T124 8 T186 8 T248 8 V140 H0Z" fill="#54c7c5b3"/></svg>
-    <svg class="wave wave-front" viewBox="0 0 248 140" preserveAspectRatio="none"><defs><linearGradient id="water-color" x2="0" y2="1"><stop stop-color="#48c7bb"/><stop offset="1" stop-color="#17667c"/></linearGradient></defs><path d="M0 8 Q31 -4 62 8 T124 8 T186 8 T248 8 V140 H0Z" fill="url(#water-color)"/></svg>
+    <svg class="wave wave-back" viewBox="0 0 248 140" preserveAspectRatio="none"><path d="M0 8 Q31 -4 62 8 T124 8 T186 8 T248 8 V140 H0Z" fill="#8ab89caa"/></svg>
+    <svg class="wave wave-front" viewBox="0 0 248 140" preserveAspectRatio="none"><defs><linearGradient id="water-color" x2="0" y2="1"><stop stop-color="#78ad90"/><stop offset="1" stop-color="#237b63"/></linearGradient></defs><path d="M0 8 Q31 -4 62 8 T124 8 T186 8 T248 8 V140 H0Z" fill="url(#water-color)"/></svg>
   </div>
+  <canvas id="fish-canvas" width="124" height="124" aria-hidden="true"></canvas>
   <div class="shine" aria-hidden="true"></div>
   <div class="readout"><strong id="percentage">—</strong><span id="caption">今日饮水</span></div>
 </div>
-<script src="js/floating-ball.js"></script>
+<script src="js/floating-ball.js"></script><script src="js/fish.js"></script>
 </body></html>

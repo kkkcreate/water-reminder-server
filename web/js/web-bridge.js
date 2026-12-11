@@ -152,5 +152,5 @@ if (!window.__TAURI__) {
       throw Error('操作不支持');
     })
   };
-  if(channel)channel.onmessage=event=>{serial(async()=>{if(event.data==='session')await restore();else{local=await localTransaction();if(!account)current=structuredClone(local);}publish();}).catch(()=>{});};
+  if(channel)channel.onmessage=event=>{serial(async()=>{if(event.data==='session')await restore();else if(event.data==='notification-recorded'&&account)await refresh();else{local=await localTransaction();if(!account)current=structuredClone(local);}publish();}).catch(()=>{});};
 }
