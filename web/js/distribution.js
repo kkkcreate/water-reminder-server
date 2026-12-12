@@ -27,10 +27,11 @@ function validatedDownloads(data){
 }
 function platformDownloads(latest){
  const platform=downloadPlatform(),downloads=latest?.downloads||{};
+ const order=platform==='macos'?['macos','windows']:['windows','macos'];
  const detected={windows:'已识别 Windows，推荐下载 Windows 版。',macos:'可在苹果菜单的「关于本机」中查看芯片型号。',other:'请选择电脑对应的版本，手机和平板可继续使用网页版。'};
  const missing=latest&&platform!=='other'&&!downloads[platform];
  const hint=missing?`${platform==='macos'?'Mac':'Windows'} 版暂未发布，可继续使用网页版。`:detected[platform];
- return `<section class="platform-downloads" aria-label="选择操作系统"><div class="download-intro"><h3>下载桌面客户端</h3><p class="muted">${hint}</p></div><div class="download-platform-row">${['windows','macos'].map(os=>{
+ return `<section class="platform-downloads" aria-label="选择操作系统"><div class="download-intro"><h3>下载桌面客户端</h3><p class="muted">${hint}</p></div><div class="download-platform-row">${order.map(os=>{
   const asset=downloads[os],recommended=os===platform&&!!asset?.url,name=os==='windows'?'Windows':'macOS';
   const icon=os==='windows'?'<path d="M3 5l8-1v7H3zm10-1l8-1v8h-8zM3 13h8v7l-8-1zm10 0h8v8l-8-1z"/>':'<path d="M17.1 12.5c0-2 1.6-3 1.7-3.1-1-1.5-2.6-1.7-3.2-1.7-1.4-.2-2.7.8-3.4.8-.7 0-1.8-.8-3-.7-1.6 0-3.1.9-3.9 2.3-1.6 2.8-.4 6.9 1.1 9.2.8 1.1 1.6 2.3 2.8 2.2 1.1 0 1.5-.7 2.9-.7s1.8.7 3 .7 2-1.1 2.7-2.2c.9-1.3 1.3-2.5 1.3-2.6-.1 0-2-1-2-3.2zM14.8 6.2c.6-.8 1.1-1.9 1-3-.9 0-2 .6-2.7 1.4-.6.7-1.2 1.8-1 2.9 1 .1 2-.5 2.7-1.3z"/>';
   const published=asset?.publishedAt&&Number.isFinite(Date.parse(asset.publishedAt))?new Date(asset.publishedAt).toLocaleDateString('zh-CN'):'';

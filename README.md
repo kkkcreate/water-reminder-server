@@ -243,3 +243,7 @@ Windows、Apple 芯片 Mac 和网页仍使用同一后台、同一账户和同�
 - Windows 读取正式标签 `vX.Y.Z` 的 x64 MSI 及其签名。Mac 读取 `macos-vX.Y.Z` 的 arm64 DMG，应用内更新使用同标签的 `.app.tar.gz` 和签名。客户端分别验证各自公钥。
 - 网页读取 `GET /api/releases/desktop` 下 `downloads.windows` 和 `downloads.macos` 对应的版本、日期、直链和大小，缺失的平台不提供链接。顶层字段保持旧版 Windows 语义。加上 `?platform=windows` 或 `?platform=macos` 可单独查询，尚未发布时返回 204。
 - `/api/releases/watch` 的 `platform=desktop` 继续只通知 Windows，`platform=macos` 只通知 Mac。自动更新分别访问 `/api/updates/windows-x86_64` 与 `/api/updates/darwin-aarch64`，缺少对应归档或签名时不推送更新。正式发布列表最多缓存两分钟。
+
+## 3.10.1 下载页排序
+
+网页优先显示当前系统的下载按钮。Mac 和 Windows 版本、更新公钥与安装包均保持不变。
