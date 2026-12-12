@@ -69,15 +69,47 @@ function todayPage() {
   const a=amount(key()),g=goal(key())??state.settings.goal,p=Math.round(a/g*100),remaining=Math.max(0,g-a);
   return `<div class="top-grid"><section class="card progress-card"><div class="card-heading"><h2>今日进度</h2><span class="pill">${a>=g?'今日已达标 ✓':'进行中'}</span></div><div class="progress-body"><div class="ring" style="--progress:${Math.min(100,p)}%"><div class="ring-inner"><span class="drop">${uiIcon('drop')}</span><strong>${num(a)}</strong><small>目标 ${num(g)} ml</small></div></div><div class="progress-copy"><strong>${p}<small>%</small></strong><p>${remaining?`剩余 ${num(remaining)} ml`:'已达标'}</p><button class="text-button" data-page="settings">调整每日目标${uiIcon('arrow')}</button></div></div></section><section class="card add-card"><div class="card-heading"><h2>添加饮水</h2><button class="text-button" data-page="settings">${uiIcon('edit')}编辑快捷饮水量</button></div><div class="quick-buttons">${(state.settings.quickAmounts||[450,500]).map((n,i)=>`<button data-add="${n}">${uiIcon(i?'bottle':'glass')}<span>${n} <small>ml</small></span>${uiIcon('plus')}</button>`).join('')}</div><button class="primary wide" data-custom="${key()}">${uiIcon('plus')}自定义饮水量</button></section></div><div class="reminder-strip"><span class="reminder-icon">${uiIcon('bell')}</span><strong id="reminder-status">${reminderText()}</strong><button class="text-button" data-page="settings">提醒设置${uiIcon('arrow')}</button></div><div class="bottom-grid"><section class="card chart-card"><div class="card-heading"><h2>近一周饮水</h2><button class="text-button" data-page="stats">查看趋势${uiIcon('trend')}</button></div><div class="subtitle">过去 7 天</div>${chart(days(7))}</section><section class="card"><div class="card-heading"><h2>今日记录 <span class="subtitle">${state.records.filter(r=>r.day===key()).length} 次</span></h2><button class="text-button" data-custom="${key()}">${uiIcon('plus')}添加</button></div>${records(key())}</section></div>`;
 }
-function statsPage() {
-  const data=days(period),tracked=data.filter(d=>d.goal!==null),sum=data.reduce((s,d)=>s+d.amount,0),met=tracked.filter(d=>d.amount>=d.goal).length;
+let detailPage=1;
+function bindDailyDetails(data) {
+  const pageSize=10, pageCount=Math.ceil(data.length/pageSize);
+  const card=$('daily-details'),body=card.querySelector('tbody');
+  function showPage(n) {
+    detailPage=n;
+    const end=data.length-(n-1)*pageSize;
+    const rows=data.slice(Math.max(0,end-pageSize),end).reverse();
+    body.innerHTML=rows.map(d=>`<tr><td><time datetime="${d.day}"><span>${d.day.slice(0,5)}</span>${d.day.slice(5)}</time></td><td>${num(d.amount)} ml</td><td>${d.goal===null?'—':`${d.goal} ml`}</td><td>${d.goal===null?'未开始记录':d.amount>=d.goal?'✓ 已达标':`${Math.round(d.amount/d.goal*100)}% · 未达标`}</td></tr>`).join('');
+    if(pageCount>1){
+      $('detail-prev').disabled=n===1;
+      $('detail-next').disabled=n===pageCount;
+      $('detail-page').value=String(n);
+    }
+  }
+  if(pageCount>1){
+    const options=Array.from({length:pageCount},(_,i)=>`<option value="${i+1}">第 ${i+1} / ${pageCount} 页</option>`).join('');
+    card.insertAdjacentHTML('beforeend',`<div class="detail-pagination" role="group" aria-label="每日明细分页">
+      <button type="button" class="secondary" id="detail-prev">上一页</button>
+      <select id="detail-page" aria-label="每日明细页码">${options}</select>
+      <button type="button" class="secondary" id="detail-next">下一页</button>
+    </div>`);
+    const turnTo=n=>{
+      showPage(n);
+      if(card.getBoundingClientRect().top<0)card.scrollIntoView({block:'start'});
+    };
+    $('detail-prev').onclick=()=>turnTo(detailPage-1);
+    $('detail-next').onclick=()=>turnTo(detailPage+1);
+    $('detail-page').onchange=e=>turnTo(Number(e.target.value));
+  }
+  showPage(detailPage);
+}
+function statsPage(data) {
+  const tracked=data.filter(d=>d.goal!==null),sum=data.reduce((s,d)=>s+d.amount,0),met=tracked.filter(d=>d.amount>=d.goal).length;
   let plotted=data;
   if (period===365) {
     const groups=new Map();
     for (const d of data) { const k=d.day.slice(0,7);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(d); }
     plotted=[...groups].map(([k,list])=>({day:k,label:`${Number(k.slice(5))}月`,amount:list.reduce((s,d)=>s+d.amount,0),goal:list.some(d=>d.goal!==null)?list.reduce((s,d)=>s+(d.goal||0),0):null}));
   }
-  return `<div class="stats-head"><div><h2>饮水统计</h2><div class="subtitle">${data[0].day} — ${key()}</div></div><div class="tabs">${[[7,'近一周'],[30,'近一月'],[365,'近一年']].map(([n,t])=>`<button data-period="${n}" class="${period===n?'active':''}">${t}</button>`).join('')}</div></div><div class="metrics">${[['累计饮水',...volume(sum).split(' ')],['日均饮水',...volume(tracked.length?Math.round(sum/tracked.length):0).split(' ')],['达标天数',met,'天'],['目标达成率',`${tracked.length?Math.round(met/tracked.length*100):0}%`,'']].map(([label,value,unit])=>`<section class="card metric"><label>${label}</label><strong>${value}${unit?`<small>${unit}</small>`:''}</strong></section>`).join('')}</div><section class="card stats-chart"><div class="card-heading"><h2>${period===365?'月度饮水趋势':'每日饮水趋势'}</h2></div>${chart(plotted,true)}</section><section class="card"><h2>每日明细</h2><div class="table-scroll"><table class="day-table"><thead><tr><th>日期</th><th>饮水量</th><th>当日目标</th><th>完成情况</th></tr></thead><tbody>${data.slice().reverse().map(d=>`<tr><td><time datetime="${d.day}"><span>${d.day.slice(0,5)}</span>${d.day.slice(5)}</time></td><td>${num(d.amount)} ml</td><td>${d.goal===null?'—':`${d.goal} ml`}</td><td>${d.goal===null?'未开始记录':d.amount>=d.goal?'✓ 已达标':`${Math.round(d.amount/d.goal*100)}% · 未达标`}</td></tr>`).join('')}</tbody></table></div></section>`;
+  return `<div class="stats-head"><div><h2>饮水统计</h2><div class="subtitle">${data[0].day} — ${key()}</div></div><div class="tabs">${[[7,'近一周'],[30,'近一月'],[365,'近一年']].map(([n,t])=>`<button data-period="${n}" class="${period===n?'active':''}">${t}</button>`).join('')}</div></div><div class="metrics">${[['累计饮水',...volume(sum).split(' ')],['日均饮水',...volume(tracked.length?Math.round(sum/tracked.length):0).split(' ')],['达标天数',met,'天'],['目标达成率',`${tracked.length?Math.round(met/tracked.length*100):0}%`,'']].map(([label,value,unit])=>`<section class="card metric"><label>${label}</label><strong>${value}${unit?`<small>${unit}</small>`:''}</strong></section>`).join('')}</div><section class="card stats-chart"><div class="card-heading"><h2>${period===365?'月度饮水趋势':'每日饮水趋势'}</h2></div>${chart(plotted,true)}</section><section id="daily-details" class="card"><h2>每日明细</h2><div class="table-scroll"><table class="day-table"><thead><tr><th>日期</th><th>饮水量</th><th>当日目标</th><th>完成情况</th></tr></thead><tbody></tbody></table></div></section>`;
 }
 function calendarPage() {
   const first=(month.getDay()+6)%7,count=new Date(month.getFullYear(),month.getMonth()+1,0).getDate();
@@ -149,11 +181,13 @@ function render() {
   $('page-title').textContent=titles[page][0];$('content').dataset.page=page;
   $('header-date').textContent=new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'});
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
-  $('content').innerHTML=({today:todayPage,stats:statsPage,calendar:calendarPage,settings:settingsPage,account:accountPage,sync:syncPage,leaderboard:leaderboardPage,download:distributionPage})[page]();
+  const statsData=page==='stats'?days(period):null;
+  $('content').innerHTML=({today:todayPage,stats:()=>statsPage(statsData),calendar:calendarPage,settings:settingsPage,account:accountPage,sync:syncPage,leaderboard:leaderboardPage,download:distributionPage})[page]();
   renderAccountMenu();
   if($('download-tab-label'))$('download-tab-label').textContent=window.water.desktop?'软件更新':'软件下载';
   bindCloudPage();
   bindDistribution();
+  if(statsData)bindDailyDetails(statsData);
   if(page==='settings')bindSettings();
 }
 
@@ -163,7 +197,7 @@ document.addEventListener('click',e=>{
   if(b.dataset.add)run(async()=>{state=await window.water.add(Number(b.dataset.add));render();});
   if(b.dataset.custom){$('record-date').value=b.dataset.custom;$('record-date').max=key();$('record-amount').value=450;$('add-dialog').showModal();$('record-amount').focus();$('record-amount').select();}
   if(b.dataset.remove)run(async()=>{state=await window.water.remove(b.dataset.remove);render();});
-  if(b.dataset.period){period=Number(b.dataset.period);render();}
+  if(b.dataset.period){period=Number(b.dataset.period);detailPage=1;render();}
   if(b.dataset.day){selectedDay=b.dataset.day;render();}
   if(b.dataset.month){if(b.dataset.month==='today'){month=new Date(new Date().getFullYear(),new Date().getMonth(),1);selectedDay=key();}else month.setMonth(month.getMonth()+Number(b.dataset.month));render();}
 });
