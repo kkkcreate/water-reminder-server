@@ -26,6 +26,7 @@ function toast(message) { $('toast').textContent=message;$('toast').classList.ad
 async function run(fn) { try { return await fn(); } catch(e) { toast(e.message||String(e)); } }
 function uiIcon(name){
   const paths={
+    close:'<path d="M5 5l14 14M19 5 5 19"/>',
     plus:'<path d="M12 5v14M5 12h14"/>',
     arrow:'<path d="M4 12h16m-6-6 6 6-6 6"/>',
     trend:'<path d="m4 17 6-6 4 4 6-9m-6 0h6v6"/>',
@@ -41,7 +42,19 @@ function uiIcon(name){
 }
 function records(day) {
   const list=state.records.filter(r=>r.day===day).sort((a,b)=>b.at.localeCompare(a.at));
-  return list.length ? `<div class="record-list">${list.map(r=>`<div class="record"><span class="record-icon">${uiIcon('glass')}</span><div><strong>喝了一杯水</strong><small>${key(new Date(r.at))===r.day ? new Date(r.at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}) : '补记记录'}</small></div><span>${r.amount} ml</span><button class="delete" data-remove="${esc(r.id)}" title="删除此条记录" aria-label="删除 ${r.amount} ml 记录">×</button></div>`).join('')}</div>` : '<div class="empty">暂无记录</div>';
+  if(!list.length)return '<div class="empty">暂无记录</div>';
+  return `<div class="record-list">${list.map(r=>{
+    const at=new Date(r.at);
+    const time=key(at)===r.day?at.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):'补记记录';
+    return `<div class="record">
+      <span class="record-icon">${uiIcon('glass')}</span>
+      <div class="record-body">
+        <strong>喝了一杯水</strong>
+        <small><span class="record-amount">${r.amount} ml</span> ${time}</small>
+      </div>
+      <button type="button" class="delete" data-remove="${esc(r.id)}" title="删除此条记录" aria-label="删除 ${r.amount} ml 记录">${uiIcon('close')}</button>
+    </div>`;
+  }).join('')}</div>`;
 }
 function chart(data, large=false) {
   const width=680,height=large?262:224,left=73,right=32,top=35,bottom=35,plotW=width-left-right,plotH=height-top-bottom;
@@ -192,7 +205,13 @@ function render() {
 }
 
 document.addEventListener('click',e=>{
-  const b=e.target.closest('button');if(!b||b.disabled)return;
+  const b=e.target.closest('button');
+  if(e.pointerType==='touch'||matchMedia('(hover:none)').matches){
+    const row=e.target.closest('.record'),open=document.querySelector('.record.show-delete');
+    if(open&&open!==row)open.classList.remove('show-delete');
+    if(row&&!b)row.classList.toggle('show-delete');
+  }
+  if(!b||b.disabled)return;
   if(b.dataset.page)navigatePage(b.dataset.page);
   if(b.dataset.add)run(async()=>{state=await window.water.add(Number(b.dataset.add));render();});
   if(b.dataset.custom){$('record-date').value=b.dataset.custom;$('record-date').max=key();$('record-amount').value=450;$('add-dialog').showModal();$('record-amount').focus();$('record-amount').select();}

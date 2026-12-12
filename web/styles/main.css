@@ -64,7 +64,26 @@ main{margin-left:208px;min-height:100vh;padding:30px 32px;display:flex;flex-dire
 .reminder-icon{display:grid;place-items:center;border-radius:50%;background:#ffffffcc;width:32px;height:32px;color:var(--green)}
 .reminder-strip button{margin-left:auto}
 .bottom-grid{flex:1;min-height:300px}.bottom-grid>.card{display:flex;flex-direction:column}.chart-card{min-width:0}.chart{width:100%;height:220px;min-height:180px;display:block;margin-top:20px;overflow:visible}.bottom-grid .chart{flex:1}.chart text{font-size:11px;fill:#87978d}.gridline{stroke:#e5ebe7;stroke-dasharray:3 4}.chart .area{fill:#eaf4ed}.chart .line{stroke:#4b9472;stroke-width:2.5;fill:none}.chart .target{stroke:#abbdb0;stroke-dasharray:4 5;fill:none}.legend{display:flex;gap:18px;color:#7e9084;font-size:11px;margin-top:12px}.legend i{display:inline-block;background:#5a9a75;width:7px;height:7px;border-radius:50%;margin-right:6px}.legend .goal-key{background:#b9c7bd}.record-list{overflow-y:auto;margin-top:12px;max-height:340px}.bottom-grid .record-list{max-height:420px;flex:1}.record{display:flex;align-items:center;gap:12px;border-bottom:1px solid #edf0ee;padding:14px 0}.record:last-child{border:0}.record-icon{background:var(--mint);color:var(--green);display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:12px}
-.record div{flex:1}.record strong{font-size:13px;font-weight:500}.record small{display:block;font-size:11px;color:#8b9991;margin-top:4px}.record>span{font-size:14px;color:#3f6c53}.delete{background:none;color:#a6afa9;font-size:20px;padding:3px 6px}.delete:hover{color:#af524b}.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;min-height:200px;flex:1;color:#8e9b93;font-size:13px}
+.record-body{flex:1;min-width:0}
+.record strong{display:block;font-size:14px;line-height:18px;font-weight:550;white-space:nowrap}
+.record small{display:flex;align-items:baseline;flex-wrap:wrap;column-gap:10px;font-size:12px;line-height:16px;color:var(--muted);margin-top:3px}
+.record-amount{font-size:13px;font-weight:550;color:var(--green);white-space:nowrap;font-variant-numeric:tabular-nums}
+.record .delete{
+  flex:none;display:grid;place-items:center;width:30px;height:30px;padding:0;border-radius:50%;
+  background:#fff5f4;border:1px solid #f5d8d4;color:#a9433b;opacity:0;pointer-events:none;
+}
+.record .delete .ui-icon{width:16px;height:16px;stroke-width:2}
+.record .delete:hover{background:#ffe5e2;border-color:#efbbb6;color:#912e27}
+.record .delete:focus-visible{outline-offset:-3px}
+.record.show-delete .delete,.record .delete:focus-visible{opacity:1;pointer-events:auto}
+@media(hover:hover){
+  .record:hover .delete{opacity:1;pointer-events:auto}
+}
+@media(hover:none){
+  .record{cursor:pointer;-webkit-tap-highlight-color:#187a6012}
+  .record .delete{width:40px;height:40px}
+}
+.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;min-height:200px;flex:1;color:#8e9b93;font-size:13px}
 .tabs{display:flex;gap:4px;padding:4px;background:#e6f0eb;border-radius:12px;width:fit-content;max-width:100%}.tabs button{background:transparent;border-radius:9px;padding:9px 18px;font-size:13px;color:#516b5f;white-space:nowrap}.tabs button:hover{color:var(--deep);background:#ffffff66}
 .tabs button.active{background:#fff;color:var(--deep);font-weight:600;box-shadow:0 1px 5px #18543818}.stats-head{display:flex;align-items:center;justify-content:space-between;gap:16px}.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}.metric label{font-size:13px;color:var(--muted)}.metric strong{display:flex;align-items:baseline;gap:6px;white-space:nowrap;font-size:clamp(23px,2.4vw,29px);font-weight:600;margin:14px 0 4px}.metric small{font-weight:400;flex:none;font-size:12px;color:#87958c}.stats-chart .chart{height:280px}.table-scroll{overflow-x:auto}.day-table,.ranking-table{width:100%;border-collapse:collapse;text-align:left;font-size:13px}.day-table td,.day-table th,.ranking-table td,.ranking-table th{padding:15px 14px;border-bottom:1px solid #e9eeeb}.day-table th,.ranking-table th{font-weight:500;color:#728478;background:#f8faf8;position:sticky;top:0;z-index:1}.day-table td{color:#536f5e}.ranking-table th:last-child,.ranking-table td:last-child{text-align:right;font-variant-numeric:tabular-nums}.ranking-table .is-me{background:#edf6ef}.ranking-card{flex:1;display:flex;flex-direction:column}.ranking-tabs{margin:20px 0}#ranking-result{flex:1;display:flex;flex-direction:column}.ranking-card .table-scroll{flex:1;max-height:none}.ranking-pagination,.detail-pagination{display:flex;justify-content:space-between;align-items:center;margin-top:20px;font-size:12px;color:#7d8b82}.ranking-user{display:flex;align-items:center;gap:12px}
 .calendar-layout{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:18px;flex:1}.month-controls{display:flex;align-items:center;gap:12px}.calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px;margin-top:20px}.weekday{text-align:center;padding:8px;font-size:12px;color:#829286}.day{min-height:88px;padding:10px 8px;background:#f7f9f7;border:1px solid transparent;border-radius:12px;text-align:left;color:#385c4d;position:relative}.day:hover{border-color:#9bbda8}.day.selected{border-color:var(--green);box-shadow:0 0 0 1px var(--green);background:#effaf5}.day.met{background:#e7f3e9}.day-number{font-size:12px}.day.today .day-number{background:var(--green);color:white;padding:3px 6px;border-radius:8px}.day strong{display:block;font-size:11px;font-weight:500;margin-top:10px}.day small{display:block;font-size:10px;margin-top:4px;color:#93a296}.check{position:absolute;right:7px;top:7px;font-size:11px;color:#4f9068}.day.future{color:#b7c2ba}.calendar-detail .detail-amount{font-size:34px;margin-top:28px}.calendar-detail .primary{margin-top:20px}
@@ -205,8 +224,6 @@ input:not([type=checkbox]):not([type=file]){border-radius:10px;transition:border
 .auth-card.account-card{border-radius:22px;box-shadow:0 10px 42px #133b2b09}
 .auth-card .primary,.auth-card .github-button{min-height:46px;font-size:15px}
 .profile-field-form input,.account-form input:not([type=checkbox]){min-height:42px}
-.delete{border-radius:9px}
-.delete:hover{background:#fff1ef}
 .danger-button{border-color:#a5342b}
 button.secondary:is(.unlink-button,#delete-account):hover{background:#fff5f4;border-color:#efbbb6}
 .setting-row .secondary,.connection-actions button{font-size:13px;min-height:38px;padding:8px 14px}

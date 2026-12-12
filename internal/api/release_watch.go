@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-const applicationVersion = "3.10.3"
+const applicationVersion = "3.10.4"
 
 // 长轮询在版本变化时立即返回，空闲连接定期结束，兼容现有代理超时。
 func (s *Server) watchRelease(w http.ResponseWriter, r *http.Request) {
