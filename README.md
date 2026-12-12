@@ -1,6 +1,6 @@
 # 轻饮 · Go 多用户服务
 
-轻饮的独立后端与网页端。使用 Go、MySQL 8.4，提供邮箱验证注册、邮箱找回密码、账户数据同步、旧版迁移和全用户饮水排行榜。Windows 客户端源码在 [water-reminder](https://github.com/kkkcreate/water-reminder/tree/feature/cloud-multiuser)。
+轻饮的独立后端与网页端。使用 Go、MySQL 8.4，提供邮箱验证注册、邮箱找回密码、账户数据同步、旧版迁移和全用户饮水排行榜。Windows 和 Mac 共用的客户端源码在 [water-reminder](https://github.com/kkkcreate/water-reminder/tree/feature/cloud-multiuser)。
 
 GitHub 登录配置、客户端下载与游客访问规则见 [GitHub 登录与客户端下载](docs/github-login.md)。
 
@@ -234,3 +234,12 @@ docker compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysqldump -uqingyin
 数据库变更仅增加 `administrator`、`account_controls`、`admin_audit` 表，不修改旧记录。不要降级到 v3.3.0 之前的服务来继续运营已禁用账户的系统：旧版不执行禁用校验。管理员页面属于后端网页资源，Windows 客户端无需升级即可继续使用普通账户功能。
 
 API：`GET /api/admin/users?q=&status=&page=1`、`GET /api/admin/audit?page=1`、`POST /api/admin/users/{id}/{disable|enable|logout|delete}`。操作请求体为 `{}`，删除请求体为 `{"confirmation":"目标邮箱"}`，均需管理员会话与请求验证头。
+
+
+## 3.10.0 分平台下载与更新
+
+Windows、Apple 芯片 Mac 和网页仍使用同一后台、同一账户和同一份云端数据，不需要数据库迁移。桌面系统独立发版，网页与服务端的版本由 `applicationVersion` 标识。
+
+- Windows 读取正式标签 `vX.Y.Z` 的 x64 MSI 及其签名。Mac 读取 `macos-vX.Y.Z` 的 arm64 DMG，应用内更新使用同标签的 `.app.tar.gz` 和签名。客户端分别验证各自公钥。
+- 网页读取 `GET /api/releases/desktop` 下 `downloads.windows` 和 `downloads.macos` 对应的版本、日期、直链和大小，缺失的平台不提供链接。顶层字段保持旧版 Windows 语义。加上 `?platform=windows` 或 `?platform=macos` 可单独查询，尚未发布时返回 204。
+- `/api/releases/watch` 的 `platform=desktop` 继续只通知 Windows，`platform=macos` 只通知 Mac。自动更新分别访问 `/api/updates/windows-x86_64` 与 `/api/updates/darwin-aarch64`，缺少对应归档或签名时不推送更新。正式发布列表最多缓存两分钟。

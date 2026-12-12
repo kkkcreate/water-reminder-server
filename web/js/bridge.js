@@ -52,6 +52,10 @@ window.addEventListener('DOMContentLoaded',async()=>{
   await window.water.setAutomaticUpdates(originalUpdate);
   const original=(await window.water.getState()).settings;
   document.querySelector('nav [data-page="settings"]').click();
+  if(first.runtime.platform==='macos'&&(!document.querySelector('[name="autoStart"][aria-label="登录时启动"]')||!document.querySelector('[name="closeAction"]').textContent.includes('隐藏到菜单栏')))throw Error('Mac 偏好设置未正确加载');
+  const updates=document.createElement('div');updates.innerHTML=distributionPage();
+  const client=first.runtime.platform==='macos'?'macOS 客户端':'Windows 客户端';
+  if(!updates.textContent.includes(client)||updates.querySelector('.platform-downloads,a[href]'))throw Error('客户端更新页出现了错误的下载入口');
   const quick=document.querySelector('[name="quick0"]');quick.value='320';quick.dispatchEvent(new Event('change',{bubbles:true}));
   const closing=document.querySelector('[name="closeAction"]');closing.value='exit';closing.dispatchEvent(new Event('change',{bubbles:true}));
   for(let i=0;i<40;i++){const saved=await window.water.getState();if(saved.settings.quickAmounts[0]===320&&saved.settings.closeAction==='exit')break;await sleep(100);}
@@ -60,7 +64,7 @@ window.addEventListener('DOMContentLoaded',async()=>{
   for(let i=0;i<40;i++){if((await window.water.getState()).runtime.displayMonitor==='ready')break;await sleep(250);}
   if((await window.water.getState()).runtime.displayMonitor!=='ready')throw Error('原生显示监听未就绪');
   await window.water.preview('center');await sleep(1000);await window.water.closePreview();
-  await invoke('smoke_result',{ok:true,message:'WebView2 界面、IPC、450/500 ml 记录删除、日历统计设置、自动更新开关持久保存、原生电源监听及提醒窗口创建通过'});
+  await invoke('smoke_result',{ok:true,message:'桌面 WebView 界面、IPC、450/500 ml 记录删除、日历统计设置、自动更新开关持久保存、原生电源监听及提醒窗口创建通过'});
  }catch(e){await invoke('smoke_result',{ok:false,message:String(e)});}
 });
 

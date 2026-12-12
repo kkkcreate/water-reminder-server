@@ -74,6 +74,7 @@ func New(db *sql.DB, c Config) http.Handler {
 	m.HandleFunc("GET /api/releases/desktop", s.desktopRelease)
 	m.HandleFunc("GET /api/releases/watch", s.watchRelease)
 	m.HandleFunc("GET /api/updates/windows-x86_64", s.desktopUpdate)
+	m.HandleFunc("GET /api/updates/darwin-aarch64", s.desktopUpdate)
 	m.HandleFunc("POST /api/auth/register", s.register)
 	m.HandleFunc("POST /api/auth/email-code", s.sendCode)
 	m.HandleFunc("POST /api/auth/reset-password", s.resetPassword)

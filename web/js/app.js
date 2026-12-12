@@ -71,6 +71,8 @@ function calendarPage() {
 }
 function settingsPage() {
  const s=state.settings,q=s.quickAmounts||[450,500];
+ const mac=window.water.desktop&&downloadPlatform()==='macos';
+ const startupLabel=mac?'登录时启动':'开机启动',hideLabel=mac?'隐藏到菜单栏':'最小化到托盘';
  const row=(label,control)=>'<div class="setting-row"><label>'+label+'</label>'+control+'</div>';
  return '<form id="settings-form" class="settings-wrap">'+
  '<section class="card setting-card"><h2>饮水设置</h2>'+row('每日目标','<div class="input-unit"><input aria-label="每日目标" name="goal" type="number" min="100" max="10000" value="'+s.goal+'" required>ml</div>')+
@@ -80,7 +82,7 @@ function settingsPage() {
  row('提醒时段','<div class="inline"><input aria-label="开始时间" name="start" type="time" value="'+s.start+'" required><span>至</span><input aria-label="结束时间" name="end" type="time" value="'+s.end+'" required></div>')+
  (window.water.desktop?row('提醒位置','<div class="inline"><select aria-label="提醒位置" id="placement" name="placement"><option value="center" '+(s.placement==='center'?'selected':'')+'>屏幕中间</option><option value="corner" '+(s.placement==='corner'?'selected':'')+'>右下角</option></select>'+(window.water.desktop?'<button type="button" class="secondary" id="preview">预览</button>':'')+'</div>'):row('浏览器通知',browserNotificationControls()))+
  row('达标后暂停提醒','<input aria-label="达标后暂停提醒" name="stopAtGoal" type="checkbox" '+(s.stopAtGoal?'checked':'')+'>')+'</section>'+
- '<section class="card setting-card"><h2>应用设置</h2>'+(window.water.desktop?row('显示桌面悬浮球','<input aria-label="显示桌面悬浮球" data-floating-ball type="checkbox" disabled>')+row('双击悬浮球加水量','<div class="input-unit"><input aria-label="双击悬浮球加水量" data-floating-ball-amount type="number" min="1" max="5000" step="1" value="200" required disabled>ml</div>')+row('自动更新','<input aria-label="自动更新" data-auto-update type="checkbox">')+row('开机启动','<input aria-label="开机启动" name="autoStart" type="checkbox" '+(s.autoStart?'checked':'')+'>')+row('关闭窗口时','<select aria-label="关闭窗口时" name="closeAction"><option value="tray" '+(s.closeAction!=='exit'?'selected':'')+'>最小化到托盘</option><option value="exit" '+(s.closeAction==='exit'?'selected':'')+'>直接退出</option></select>'):'')+
+ '<section class="card setting-card"><h2>应用设置</h2>'+(window.water.desktop?row('显示桌面悬浮球','<input aria-label="显示桌面悬浮球" data-floating-ball type="checkbox" disabled>')+row('双击悬浮球加水量','<div class="input-unit"><input aria-label="双击悬浮球加水量" data-floating-ball-amount type="number" min="1" max="5000" step="1" value="200" required disabled>ml</div>')+row('自动更新','<input aria-label="自动更新" data-auto-update type="checkbox">')+row(startupLabel,'<input aria-label="'+startupLabel+'" name="autoStart" type="checkbox" '+(s.autoStart?'checked':'')+'>')+row('关闭窗口时','<select aria-label="关闭窗口时" name="closeAction"><option value="tray" '+(s.closeAction!=='exit'?'selected':'')+'>'+hideLabel+'</option><option value="exit" '+(s.closeAction==='exit'?'selected':'')+'>直接退出</option></select>'):'')+
  row('数据备份','<div class="inline"><button type="button" class="secondary" id="export">导出备份</button><button type="button" class="secondary" id="import">导入备份</button></div>')+'</section></form>';
 }
 let settingsSaveQueue=Promise.resolve();

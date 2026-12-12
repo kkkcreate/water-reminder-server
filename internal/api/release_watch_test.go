@@ -18,7 +18,7 @@ func TestWebVersionMatchesNotification(t *testing.T) {
 }
 
 func TestReleaseWatch(t *testing.T) {
-	s := &Server{releases: releaseCache{data: &desktopRelease{Version: "3.9.4", Signature: "signed"}, expires: time.Now().Add(time.Hour)}}
+	s := &Server{releases: releaseCache{data: releaseCatalog{"windows": {Version: "3.9.4", UpdateURL: "app.msi", Signature: "signed"}}, expires: time.Now().Add(time.Hour)}}
 	for _, tc := range []struct {
 		query, body string
 		status      int
@@ -36,7 +36,7 @@ func TestReleaseWatch(t *testing.T) {
 	}
 	// 没有新版本时保持连接，连接取消应及时释放；未签名的安装包不推送。
 	for _, platform := range []string{"web", "desktop"} {
-		s.releases.data.Signature = ""
+		s.releases.data["windows"].Signature = ""
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 		w := httptest.NewRecorder()
 		s.watchRelease(w, httptest.NewRequest("GET", "/?platform="+platform+"&version="+applicationVersion, nil).WithContext(ctx))
@@ -48,7 +48,7 @@ func TestReleaseWatch(t *testing.T) {
 }
 
 func TestReleaseWatchDeliversWhileConnected(t *testing.T) {
-	s := &Server{releases: releaseCache{data: &desktopRelease{Version: "3.9.3", Signature: "signed"}, expires: time.Now().Add(time.Hour)}}
+	s := &Server{releases: releaseCache{data: releaseCatalog{"windows": {Version: "3.9.3", UpdateURL: "app.msi", Signature: "signed"}}, expires: time.Now().Add(time.Hour)}}
 	done := make(chan struct{})
 	w := httptest.NewRecorder()
 	go func() {
@@ -61,7 +61,7 @@ func TestReleaseWatchDeliversWhileConnected(t *testing.T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 	s.releases.mu.Lock()
-	s.releases.data = &desktopRelease{Version: "3.9.4", Signature: "signed"}
+	s.releases.data = releaseCatalog{"windows": {Version: "3.9.4", UpdateURL: "app.msi", Signature: "signed"}}
 	s.releases.mu.Unlock()
 	select {
 	case <-done:
@@ -70,5 +70,26 @@ func TestReleaseWatchDeliversWhileConnected(t *testing.T) {
 	}
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "3.9.4") {
 		t.Fatal("新版本通知内容异常")
+	}
+}
+
+func TestReleaseWatchSeparatesMacAndWindowsSignatures(t *testing.T) {
+	for _, tc := range []struct{ platform, known, windowsSig, macSig, want string }{
+		{"macos", "3.9.10", "windows", "", ""},
+		{"macos", "3.9.10", "", "mac", "3.10.0"},
+		{"desktop", "3.9.9", "", "mac", ""},
+		{"desktop", "3.9.9", "windows", "mac", "3.9.10"},
+		{"desktop", "3.9.10", "windows", "mac", ""},
+		{"macos", "3.10.0", "windows", "mac", ""},
+	} {
+		catalog := releaseCatalog{"windows": {Version: "3.9.10", UpdateURL: "windows.msi", Signature: tc.windowsSig}, "macos": {Version: "3.10.0", UpdateURL: "app.tar.gz", Signature: tc.macSig}}
+		s := &Server{releases: releaseCache{data: catalog, expires: time.Now().Add(time.Minute)}}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+		w := httptest.NewRecorder()
+		s.watchRelease(w, httptest.NewRequest("GET", "/api/releases/watch?platform="+tc.platform+"&version="+tc.known, nil).WithContext(ctx))
+		cancel()
+		if (tc.want == "" && w.Code != 204) || (tc.want != "" && (w.Code != 200 || !strings.Contains(w.Body.String(), tc.want))) {
+			t.Fatalf("平台通知与签名不匹配 %+v，收到 %d %s", tc, w.Code, w.Body)
+		}
 	}
 }
