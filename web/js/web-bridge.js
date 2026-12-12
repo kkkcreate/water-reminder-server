@@ -21,7 +21,7 @@ if (!window.__TAURI__) {
   const listeners=new Set();
   const channel=typeof BroadcastChannel==='function'?new BroadcastChannel('qingyin-data'):null;
   const pending=()=>{const ids=new Set((current?.records||[]).map(r=>r.id));return (local?.records||[]).filter(r=>!ids.has(r.id));};
-  const snapshot=()=>({...structuredClone(current||fresh()),account:structuredClone(account),localRecords:account?pending().length:0,runtime:{authNotice,packaged:false,web:true,active:false,blocked:false,met:false,displayMonitor:'web'}});
+  const snapshot=()=>({...structuredClone(current||fresh()),account:structuredClone(account),localRecordCount:local?.records.length||0,localRecords:account?pending().length:0,runtime:{authNotice,packaged:false,web:true,active:false,blocked:false,met:false,displayMonitor:'web'}});
   const publish=()=>{const next=snapshot();listeners.forEach(fn=>fn(next));return next;};
   function database(){
     if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{
@@ -86,6 +86,28 @@ if (!window.__TAURI__) {
     try{current=validate(await request('/state','PUT',draft));return publish();}
     catch(e){if(account){try{await refresh();}catch{}}throw e;}
   }
+  async function manageLocalRecords({action,id,count,revision}){
+    if(action==='list'){
+      const data=await localTransaction();
+      return {records:data.records,revision:data.revision||0};
+    }
+    // 在同一事务里校验并写入，只修改本机副本，不经过账户保存逻辑。
+    local=await localTransaction(data=>{
+      const changed='本地记录已变化，请重新查看后再操作';
+      if((data.revision||0)!==revision)throw Error(changed);
+      if(action==='remove'){
+        const index=data.records.findIndex(r=>r.id===id);
+        if(index<0)throw Error(changed);
+        data.records.splice(index,1);
+      }else if(action==='clear'&&count===data.records.length&&count>0){
+        data.records=[];
+      }else throw Error(changed);
+      data.revision=revision+1;
+    });
+    if(!account)current=structuredClone(local);
+    channel?.postMessage('local');
+    publish();
+  }
   async function syncLocal(){
     needAccount();const expected=account.user.id;await refresh();
     if(account.user.id!==expected)throw Error('登录账户已变更，请确认账户后重新同步');
@@ -112,6 +134,7 @@ if (!window.__TAURI__) {
   }
   window.water={
     desktop:false,
+    localRecords:operation=>serial(()=>manageLocalRecords(operation)),
     getState:async()=>{await initialize();return snapshot();},
     add:(amount,day=dayKey())=>serial(()=>mutate(d=>{
       if(!integer(amount,1,5000)||!validDay(day))throw Error('饮水量或日期无效');

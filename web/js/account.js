@@ -32,9 +32,30 @@ function bindUserSettings(){
  });
 }
 function syncPage(){
- if(!state.account)return '<section class="card sync-login"><h2>登录后同步饮水数据</h2><p class="muted">当前记录保存在本机。登录后可同步到云端，在其他设备上查看。</p><button class="primary" data-page="account">登录账户</button></section>';
+ if(!state.account)return `<section class="card sync-login"><h2>登录后同步饮水数据</h2><p class="muted">当前记录保存在本机。登录后可同步到云端，在其他设备上查看。</p><button class="primary" data-page="account">登录账户</button></section><section class="card account-data">${localRecordsEntry()}</section>`;
  const total=state.records.reduce((n,r)=>n+r.amount,0),recordDays=new Set(state.records.map(r=>r.day)).size;
- return `<div class="account-layout"><div class="account-columns"><section class="card account-data"><h2>数据管理</h2><div class="setting-row"><label>云端数据</label><button class="primary" id="sync-now">立即同步</button></div><div id="migration-actions"></div><div class="setting-row"><label>导入备份</label><button class="secondary" id="migrate-file">选择文件</button></div><div class="setting-row"><label>导出账户数据</label><button class="secondary" id="account-export">导出 JSON</button></div><div class="account-metrics"><div><span>累计饮水</span><strong>${volume(total)}</strong></div><div><span>饮水记录</span><strong>${num(state.records.length)}<small> 条</small></strong></div><div><span>记录天数</span><strong>${num(recordDays)}<small> 天</small></strong></div><div><span>每日目标</span><strong>${volume(state.settings.goal)}</strong></div></div></section><section class="card account-trend"><h2>近一周饮水</h2>${chart(days(7))}</section></div></div>`;
+ return `<div class="account-columns">
+   <div class="sync-actions">
+    <section class="card account-data">
+     ${localRecordsEntry()}
+     <div id="migration-actions"></div>
+    </section>
+    <section class="card account-data"><h2>账户数据</h2>
+     <div class="setting-row"><span>云端数据</span><button class="primary" id="sync-now">立即同步</button></div>
+     <div class="setting-row"><span>导入备份</span><button class="secondary" id="migrate-file">选择文件</button></div>
+     <div class="setting-row"><span>导出账户数据</span><button class="secondary" id="account-export">导出 JSON</button></div>
+    </section>
+   </div>
+   <section class="card account-trend"><h2>账户概览</h2>
+    <div class="account-metrics">
+     <div><span>累计饮水</span><strong>${volume(total)}</strong></div>
+     <div><span>饮水记录</span><strong>${num(state.records.length)}<small> 条</small></strong></div>
+     <div><span>记录天数</span><strong>${num(recordDays)}<small> 天</small></strong></div>
+     <div><span>每日目标</span><strong>${volume(state.settings.goal)}</strong></div>
+    </div>
+    <h2>近一周饮水</h2>${chart(days(7))}
+   </section>
+  </div>`;
 }
 
 function leaderboardPage(){
@@ -67,7 +88,7 @@ async function checkMigration(){
   const next=await window.water.cloud('migration_preview');
   if(!container.isConnected)return;
   state=next;
-  container.innerHTML=next.localRecords>0?`<div class="setting-row"><label>本机待同步记录</label><button class="secondary" id="migrate-local">${window.water.desktop?'迁移':'同步'} ${next.localRecords} 条记录</button></div>`:'';
+  container.innerHTML=next.localRecords>0?`<div class="setting-row"><span>待同步到当前账户</span><button class="secondary" id="migrate-local">${window.water.desktop?'迁移':'同步'} ${next.localRecords} 条记录</button></div>`:'';
   if($('migrate-local'))$('migrate-local').onclick=()=>run(async()=>{
    const button=$('migrate-local');button.disabled=true;
    try{await window.water.cloud('migrate_local');state=await window.water.getState();render();}finally{button.disabled=false;}
@@ -82,7 +103,10 @@ function bindCloudPage(){
  if($('migrate-file'))$('migrate-file').onclick=()=>run(async()=>{if(await window.water.import()){state=await window.water.getState();render();}});
  if($('account-export'))$('account-export').onclick=()=>run(()=>window.water.export());
  if(page==='account'&&state.account)bindAvatarEditor();
- if(page==='sync')checkMigration();
+ if(page==='sync'){
+  $('view-local-records').onclick=()=>run(openLocalRecords);
+  if(state.account)checkMigration();
+ }
 }
 let refreshingCloud=false;
 setInterval(async()=>{

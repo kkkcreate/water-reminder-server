@@ -2,6 +2,7 @@ if (window.__TAURI__) {
 const invoke = async (command, args) => { try { return await window.__TAURI__.core.invoke(command,args); } catch(e) { throw new Error(String(e)); } };
 window.water = {
  desktop: true,
+ localRecords:operation=>invoke('local_records',{operation}),
  floatingBallStatus:()=>invoke('floating_ball_status'),setFloatingBall:enabled=>invoke('set_floating_ball',{enabled}),
  floatingBallAmount:()=>invoke('floating_ball_amount'),setFloatingBallAmount:amount=>invoke('set_floating_ball_amount',{amount}),
  watchRelease:version=>invoke('watch_release',{version}),
@@ -24,7 +25,13 @@ window.addEventListener('DOMContentLoaded',async()=>{
   for(const amount of [450,500]){
    const before=await window.water.getState();const added=await window.water.add(amount);
    if(added.records.length!==before.records.length+1||added.records.at(-1).amount!==amount)throw Error('记录数量不正确');
-   await window.water.remove(added.records.at(-1).id);
+   const id=added.records.at(-1).id;
+   if(amount===450){
+    const local=await window.water.localRecords({action:'list'});
+    if(!local.records.some(r=>r.id===id))throw Error('本地列表未显示刚添加的记录');
+    await window.water.localRecords({action:'remove',id,revision:local.revision});
+    if((await window.water.getState()).records.length!==before.records.length)throw Error('本地删除未生效');
+   }else await window.water.remove(id);
   }
   for(const page of ['calendar','stats','settings','account','sync','leaderboard']){document.querySelector(`nav [data-page="${page}"]`).click();await sleep(100);if(!document.querySelector('#content').textContent.trim())throw Error('页面为空');}
   document.querySelector('nav [data-page="account"]').click();

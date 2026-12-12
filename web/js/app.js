@@ -26,6 +26,7 @@ function toast(message) { $('toast').textContent=message;$('toast').classList.ad
 async function run(fn) { try { return await fn(); } catch(e) { toast(e.message||String(e)); } }
 function uiIcon(name){
   const paths={
+    sliders:'<path d="M3 6h10m4 0h4M3 12h3m4 0h11M3 18h10m4 0h4"/><circle cx="15" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="15" cy="18" r="2"/>',
     close:'<path d="M5 5l14 14M19 5 5 19"/>',
     plus:'<path d="M12 5v14M5 12h14"/>',
     arrow:'<path d="M4 12h16m-6-6 6 6-6 6"/>',
@@ -40,12 +41,15 @@ function uiIcon(name){
   };
   return `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
 }
+function recordTime(record){
+  const at=new Date(record.at);
+  return key(at)===record.day?at.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):'补记记录';
+}
 function records(day) {
   const list=state.records.filter(r=>r.day===day).sort((a,b)=>b.at.localeCompare(a.at));
   if(!list.length)return '<div class="empty">暂无记录</div>';
   return `<div class="record-list">${list.map(r=>{
-    const at=new Date(r.at);
-    const time=key(at)===r.day?at.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):'补记记录';
+    const time=recordTime(r);
     return `<div class="record">
       <span class="record-icon">${uiIcon('glass')}</span>
       <div class="record-body">
@@ -80,7 +84,7 @@ function reminderText() {
 }
 function todayPage() {
   const a=amount(key()),g=goal(key())??state.settings.goal,p=Math.round(a/g*100),remaining=Math.max(0,g-a);
-  return `<div class="top-grid"><section class="card progress-card"><div class="card-heading"><h2>今日进度</h2><span class="pill">${a>=g?'今日已达标 ✓':'进行中'}</span></div><div class="progress-body"><div class="ring" style="--progress:${Math.min(100,p)}%"><div class="ring-inner"><span class="drop">${uiIcon('drop')}</span><strong>${num(a)}</strong><small>目标 ${num(g)} ml</small></div></div><div class="progress-copy"><strong>${p}<small>%</small></strong><p>${remaining?`剩余 ${num(remaining)} ml`:'已达标'}</p><button class="text-button" data-page="settings">调整每日目标${uiIcon('arrow')}</button></div></div></section><section class="card add-card"><div class="card-heading"><h2>添加饮水</h2><button class="text-button" data-page="settings">${uiIcon('edit')}编辑快捷饮水量</button></div><div class="quick-buttons">${(state.settings.quickAmounts||[450,500]).map((n,i)=>`<button data-add="${n}">${uiIcon(i?'bottle':'glass')}<span>${n} <small>ml</small></span>${uiIcon('plus')}</button>`).join('')}</div><button class="primary wide" data-custom="${key()}">${uiIcon('plus')}自定义饮水量</button></section></div><div class="reminder-strip"><span class="reminder-icon">${uiIcon('bell')}</span><strong id="reminder-status">${reminderText()}</strong><button class="text-button" data-page="settings">提醒设置${uiIcon('arrow')}</button></div><div class="bottom-grid"><section class="card chart-card"><div class="card-heading"><h2>近一周饮水</h2><button class="text-button" data-page="stats">查看趋势${uiIcon('trend')}</button></div><div class="subtitle">过去 7 天</div>${chart(days(7))}</section><section class="card"><div class="card-heading"><h2>今日记录 <span class="subtitle">${state.records.filter(r=>r.day===key()).length} 次</span></h2><button class="text-button" data-custom="${key()}">${uiIcon('plus')}添加</button></div>${records(key())}</section></div>`;
+  return `<div class="top-grid"><section class="card progress-card"><div class="card-heading"><h2>今日进度</h2><span class="pill">${a>=g?'今日已达标 ✓':'进行中'}</span></div><div class="progress-body"><div class="ring" style="--progress:${Math.min(100,p)}%"><div class="ring-inner"><span class="drop">${uiIcon('drop')}</span><strong>${num(a)}</strong><small>目标 ${num(g)} ml</small></div></div><div class="progress-copy"><strong>${p}<small>%</small></strong><p>${remaining?`剩余 ${num(remaining)} ml`:'已达标'}</p><button class="text-button" data-page="settings">调整每日目标${uiIcon('arrow')}</button></div></div></section><section class="card add-card"><div class="card-heading"><h2>添加饮水</h2><button class="text-button" data-page="settings">${uiIcon('edit')}编辑快捷饮水量</button></div><div class="quick-buttons">${(state.settings.quickAmounts||[450,500]).map((n,i)=>`<button data-add="${n}">${uiIcon(i?'bottle':'glass')}<span>${n} <small>ml</small></span>${uiIcon('plus')}</button>`).join('')}</div><button class="secondary wide" data-custom="${key()}">${uiIcon('plus')}自定义饮水量</button></section></div><div class="reminder-strip"><span class="reminder-icon">${uiIcon('bell')}</span><strong id="reminder-status">${reminderText()}</strong><button class="text-button" data-page="settings">提醒设置${uiIcon('arrow')}</button></div><div class="bottom-grid"><section class="card chart-card"><div class="card-heading"><h2>近一周饮水</h2><button class="text-button" data-page="stats">查看趋势${uiIcon('trend')}</button></div><div class="subtitle">过去 7 天</div>${chart(days(7))}</section><section class="card"><div class="card-heading"><h2>今日记录 <span class="subtitle">${state.records.filter(r=>r.day===key()).length} 次</span></h2><button class="text-button" data-custom="${key()}">${uiIcon('plus')}添加</button></div>${records(key())}</section></div>`;
 }
 let detailPage=1;
 function bindDailyDetails(data) {
@@ -133,17 +137,17 @@ function settingsPage() {
  const s=state.settings,q=s.quickAmounts||[450,500];
  const mac=window.water.desktop&&downloadPlatform()==='macos';
  const startupLabel=mac?'登录时启动':'开机启动',hideLabel=mac?'隐藏到菜单栏':'最小化到托盘';
- const row=(label,control)=>'<div class="setting-row"><label>'+label+'</label>'+control+'</div>';
+ const row=(label,control,description='')=>`<div class="setting-row"><div class="setting-name">${label}${description?`<small>${description}</small>`:''}</div>${control}</div>`;
  return '<form id="settings-form" class="settings-wrap">'+
- '<section class="card setting-card"><h2>饮水设置</h2>'+row('每日目标','<div class="input-unit"><input aria-label="每日目标" name="goal" type="number" min="100" max="10000" value="'+s.goal+'" required>ml</div>')+
- q.map((n,i)=>row('快捷饮水量 '+(i+1),'<div class="input-unit"><input aria-label="快捷饮水量 '+(i+1)+'" name="quick'+i+'" type="number" min="1" max="5000" value="'+n+'" required>ml</div>')).join('')+'</section>'+
- '<section class="card setting-card"><h2>提醒设置</h2>'+row('定时提醒','<input aria-label="定时提醒" name="enabled" type="checkbox" '+(s.enabled?'checked':'')+'>')+
- row('提醒间隔','<div class="input-unit"><input aria-label="提醒间隔" name="interval" type="number" min="1" max="240" value="'+s.interval+'" required>分钟</div>')+
- row('提醒时段','<div class="inline"><input aria-label="开始时间" name="start" type="time" value="'+s.start+'" required><span>至</span><input aria-label="结束时间" name="end" type="time" value="'+s.end+'" required></div>')+
- (window.water.desktop?row('提醒位置','<div class="inline"><select aria-label="提醒位置" id="placement" name="placement"><option value="center" '+(s.placement==='center'?'selected':'')+'>屏幕中间</option><option value="corner" '+(s.placement==='corner'?'selected':'')+'>右下角</option></select>'+(window.water.desktop?'<button type="button" class="secondary" id="preview">预览</button>':'')+'</div>'):row('浏览器通知',browserNotificationControls()))+
+ '<section class="card setting-card"><h2>'+uiIcon('drop')+'饮水设置</h2>'+row('每日目标','<label class="input-unit"><input aria-label="每日目标" name="goal" type="number" min="100" max="10000" value="'+s.goal+'" required>ml</label>')+
+ row('快捷饮水量','<div class="inline paired-amounts">'+q.map((n,i)=>'<label class="input-unit"><input aria-label="快捷饮水量 '+(i+1)+'" name="quick'+i+'" type="number" min="1" max="5000" value="'+n+'" required>ml</label>').join('')+'</div>','首页快捷添加的两种容量')+'</section>'+
+ '<section class="card setting-card"><h2>'+uiIcon('bell')+'提醒设置</h2>'+row('定时提醒','<input aria-label="定时提醒" name="enabled" type="checkbox" '+(s.enabled?'checked':'')+'>')+
+ row('提醒间隔','<label class="input-unit"><input aria-label="提醒间隔" name="interval" type="number" min="1" max="240" value="'+s.interval+'" required>分钟</label>')+
+ row('提醒时段','<div class="inline time-range"><input aria-label="开始时间" name="start" type="time" value="'+s.start+'" required><span>至</span><input aria-label="结束时间" name="end" type="time" value="'+s.end+'" required></div>')+
+ (window.water.desktop?row('提醒位置','<div class="inline reminder-placement"><select aria-label="提醒位置" id="placement" name="placement"><option value="center" '+(s.placement==='center'?'selected':'')+'>屏幕中间</option><option value="corner" '+(s.placement==='corner'?'selected':'')+'>右下角</option></select>'+(window.water.desktop?'<button type="button" class="secondary" id="preview">预览</button>':'')+'</div>'):row('浏览器通知',browserNotificationControls()))+
  row('达标后暂停提醒','<input aria-label="达标后暂停提醒" name="stopAtGoal" type="checkbox" '+(s.stopAtGoal?'checked':'')+'>')+'</section>'+
- '<section class="card setting-card"><h2>应用设置</h2>'+(window.water.desktop?row('显示桌面悬浮球','<input aria-label="显示桌面悬浮球" data-floating-ball type="checkbox" disabled>')+row('双击悬浮球加水量','<div class="input-unit"><input aria-label="双击悬浮球加水量" data-floating-ball-amount type="number" min="1" max="5000" step="1" value="200" required disabled>ml</div>')+row('自动更新','<input aria-label="自动更新" data-auto-update type="checkbox">')+row(startupLabel,'<input aria-label="'+startupLabel+'" name="autoStart" type="checkbox" '+(s.autoStart?'checked':'')+'>')+row('关闭窗口时','<select aria-label="关闭窗口时" name="closeAction"><option value="tray" '+(s.closeAction!=='exit'?'selected':'')+'>'+hideLabel+'</option><option value="exit" '+(s.closeAction==='exit'?'selected':'')+'>直接退出</option></select>'):'')+
- row('数据备份','<div class="inline"><button type="button" class="secondary" id="export">导出备份</button><button type="button" class="secondary" id="import">导入备份</button></div>')+'</section></form>';
+ '<section class="card setting-card"><h2>'+uiIcon('sliders')+'应用设置</h2>'+(window.water.desktop?row('显示桌面悬浮球','<input aria-label="显示桌面悬浮球" data-floating-ball type="checkbox" disabled>')+row('双击悬浮球加水量','<label class="input-unit"><input aria-label="双击悬浮球加水量" data-floating-ball-amount type="number" min="1" max="5000" step="1" value="200" required disabled>ml</label>')+row('自动更新','<input aria-label="自动更新" data-auto-update type="checkbox">')+row(startupLabel,'<input aria-label="'+startupLabel+'" name="autoStart" type="checkbox" '+(s.autoStart?'checked':'')+'>')+row('关闭窗口时','<select aria-label="关闭窗口时" name="closeAction"><option value="tray" '+(s.closeAction!=='exit'?'selected':'')+'>'+hideLabel+'</option><option value="exit" '+(s.closeAction==='exit'?'selected':'')+'>直接退出</option></select>'):'')+
+ row('数据备份','<div class="inline backup-actions"><button type="button" class="secondary" id="export">导出备份</button><button type="button" class="secondary" id="import">导入备份</button></div>')+'</section></form>';
 }
 let settingsSaveQueue=Promise.resolve();
 function bindSettings() {
@@ -224,7 +228,7 @@ $('cancel-add').onclick=()=>$('add-dialog').close();
 $('add-form').onsubmit=e=>{e.preventDefault();run(async()=>{state=await window.water.add(Number($('record-amount').value),$('record-date').value);$('add-dialog').close();render();});};
 let lastDay=key();
 window.water.subscribe(next=>{
-  const changed=state && (JSON.stringify(next.records)!==JSON.stringify(state.records)||JSON.stringify(next.settings)!==JSON.stringify(state.settings)||JSON.stringify(next.account)!==JSON.stringify(state.account)||next.localRecords!==state.localRecords||lastDay!==key());
+  const changed=state && (JSON.stringify(next.records)!==JSON.stringify(state.records)||JSON.stringify(next.settings)!==JSON.stringify(state.settings)||JSON.stringify(next.account)!==JSON.stringify(state.account)||next.localRecordCount!==state.localRecordCount||next.localRecords!==state.localRecords||lastDay!==key());
   state=next;lastDay=key();if(changed&&page!=='settings')render();else if($('reminder-status'))$('reminder-status').textContent=reminderText();
 });
 document.querySelector('.brand').addEventListener('click',event=>{event.preventDefault();navigatePage('today');});
