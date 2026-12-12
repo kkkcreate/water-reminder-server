@@ -25,22 +25,22 @@ function validatedDownloads(data){
  if(!Object.keys(downloads).length)throw Error('版本信息无效');
  return downloads;
 }
-function platformDownloads(latest){
+function platformDownloads(latest,refresh){
  const platform=downloadPlatform(),downloads=latest?.downloads||{};
  const order=platform==='macos'?['macos','windows']:['windows','macos'];
  const detected={windows:'已识别 Windows，推荐下载 Windows 版。',macos:'可在苹果菜单的「关于本机」中查看芯片型号。',other:'请选择电脑对应的版本，手机和平板可继续使用网页版。'};
  const missing=latest&&platform!=='other'&&!downloads[platform];
  const hint=missing?`${platform==='macos'?'Mac':'Windows'} 版暂未发布，可继续使用网页版。`:detected[platform];
- return `<section class="platform-downloads" aria-label="选择操作系统"><div class="download-intro"><h3>下载桌面客户端</h3><p class="muted">${hint}</p></div><div class="download-platform-row">${order.map(os=>{
+ return `<section class="platform-downloads" aria-label="选择操作系统"><div class="download-intro"><div><h3>选择操作系统</h3><p class="muted">${hint}</p></div>${refresh}</div><div class="download-platform-row">${order.map(os=>{
   const asset=downloads[os],recommended=os===platform&&!!asset?.url,name=os==='windows'?'Windows':'macOS';
   const icon=os==='windows'?'<path d="M3 5l8-1v7H3zm10-1l8-1v8h-8zM3 13h8v7l-8-1zm10 0h8v8l-8-1z"/>':'<path d="M17.1 12.5c0-2 1.6-3 1.7-3.1-1-1.5-2.6-1.7-3.2-1.7-1.4-.2-2.7.8-3.4.8-.7 0-1.8-.8-3-.7-1.6 0-3.1.9-3.9 2.3-1.6 2.8-.4 6.9 1.1 9.2.8 1.1 1.6 2.3 2.8 2.2 1.1 0 1.5-.7 2.9-.7s1.8.7 3 .7 2-1.1 2.7-2.2c.9-1.3 1.3-2.5 1.3-2.6-.1 0-2-1-2-3.2zM14.8 6.2c.6-.8 1.1-1.9 1-3-.9 0-2 .6-2.7 1.4-.6.7-1.2 1.8-1 2.9 1 .1 2-.5 2.7-1.3z"/>';
   const published=asset?.publishedAt&&Number.isFinite(Date.parse(asset.publishedAt))?new Date(asset.publishedAt).toLocaleDateString('zh-CN'):'';
   const unavailable=asset?.invalid?'安装包来源无效':releaseState.busy&&!latest?'正在获取版本…':latest?'暂未发布':'暂不可用';
   return `<article class="platform-download ${recommended?'recommended':''}" data-platform="${os}">
-   <div class="platform-title"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><h3>${name}</h3>${recommended?`<span class="download-recommendation">${os==='macos'?'arm64':'适合此设备'}</span>`:''}</div>
+   <div class="platform-title"><span class="platform-mark"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg></span><h3>${name}</h3>${recommended?`<span class="download-recommendation">${os==='macos'?'arm64':'适合此设备'}</span>`:''}</div>
    <p class="platform-requirements">${os==='windows'?'Windows 10 / 11 · x64':'macOS 12 及以上 · 仅支持 Apple 芯片'}</p>
    <div class="platform-version">${asset?.url?`<strong>v${esc(asset.version)}</strong><span>${published?published+' 发布':''}</span>`:''}</div>
-   ${asset?.url?`<a class="${recommended?'primary':'secondary'} release-link" href="${esc(asset.url)}" rel="noopener noreferrer">下载 ${name} 版 <span aria-hidden="true">↓</span></a>
+   ${asset?.url?`<a class="${recommended?'primary':'secondary'} release-link" href="${esc(asset.url)}" rel="noopener noreferrer">${uiIcon('download')}下载 ${name} 版</a>
     <p class="download-detail">${os==='windows'?'MSI 安装包':'DMG 安装包'} · ${fileSize(asset.size)}</p>`:
     `<button class="secondary" disabled>${unavailable}</button><p class="download-detail">${latest&&!asset?'安装包发布后即可下载':'请刷新版本后重试'}</p>`}
   </article>`;
@@ -58,7 +58,29 @@ function distributionPage(){
  const latestVersion=latestReleaseVersion();
  const metadataCurrent=latest&&latest.version===latestVersion;
  const latestLabel=latestVersion?'v'+esc(latestVersion):desktop&&d.unpublished?'暂未发布':'—';
- return `<section class="card distribution-card"><div class="distribution-heading"><span class="distribution-icon">↓</span><div><h2>轻饮${desktop?'':' · 桌面客户端'}</h2><p class="muted">${desktop?(downloadPlatform()==='macos'?'macOS 客户端':'Windows 客户端'):'在桌面常驻，让每一杯水都有提醒。'}</p></div></div>${desktop?`<div class="release-versions"><div><span>当前版本</span><strong>${d.currentVersion?'v'+esc(d.currentVersion):'—'}</strong></div><div><span>最新版本</span><strong>${latestLabel}</strong></div>${metadataCurrent?`<div><span>发布日期</span><strong class="release-date">${new Date(latest.publishedAt).toLocaleDateString('zh-CN')}</strong></div>`:''}</div><div class="setting-row automatic-update-row"><label for="automatic-updates">自动更新</label><input id="automatic-updates" data-auto-update type="checkbox" ${d.automatic?'checked':''} ${!d.preferenceReady||d.preferenceSaving?'disabled':''}></div>`:''}${desktop?'':platformDownloads(latest)}<div class="release-actions">${desktop?(isUpdateReady()?`<button class="primary" id="install-update" ${d.busy?'disabled':''}>重启并更新</button>`:d.available&&!visibleError&&(!d.automatic||d.manualCheck)?`<button class="primary" id="download-update" ${d.busy?'disabled':''}>${visibleBusy&&d.operation==='download'?'正在下载…':'下载更新'}</button>`:''):''}<button class="secondary" id="check-update" ${visibleBusy?'disabled':''}>${visibleBusy?'正在处理…':desktop?'检查更新':'刷新版本'}</button>${desktop&&d.manualCheck&&metadataCurrent&&!d.available&&!visibleError?'<span class="release-status">当前版本无需更新</span>':''}</div><div id="update-progress" ${visibleBusy&&d.operation==='download'?'':'hidden'}><progress id="update-bar" ${d.total?`value="${d.downloaded}" max="${d.total}"`:''}></progress><span id="update-percent">${d.total?Math.min(100,Math.floor(d.downloaded/d.total*100))+'%':'正在下载'}</span></div>${visibleError?`<p class="release-error" role="alert">${esc(d.error)}</p>`:''}${d.checkedAt?`<p class="release-checked">上次检查：${esc(d.checkedAt)}</p>`:''}</section>`;
+ const refresh=`<button class="secondary" id="check-update" ${visibleBusy?'disabled':''}>${uiIcon('refresh')}${visibleBusy?'正在处理…':desktop?'检查更新':'刷新版本'}</button>`;
+ const platformName=downloadPlatform()==='macos'?'macOS':'Windows';
+ const heading=`<div class="distribution-heading">
+   <div><h2>${desktop?'轻饮':'轻饮桌面版'}</h2><p>${desktop?platformName+' 客户端':'每一杯水，都有准时提醒。'}</p></div>
+   <img src="assets/desktop.svg" alt="" width="360" height="176">
+ </div>`;
+ const info=`${visibleError?`<p class="release-error" role="alert">${esc(d.error)}</p>`:''}${d.checkedAt?`<p class="release-checked">上次检查：${esc(d.checkedAt)}</p>`:''}`;
+ if(!desktop)return `<section class="distribution-card web-download">${heading}${platformDownloads(latest,refresh)}${info}</section>`;
+ let action='';
+ if(isUpdateReady())action=`<button class="primary" id="install-update" ${d.busy?'disabled':''}>${uiIcon('refresh')}重启并更新</button>`;
+ else if(d.available&&!visibleError&&(!d.automatic||d.manualCheck))action=`<button class="primary" id="download-update" ${d.busy?'disabled':''}>${uiIcon('download')}${visibleBusy&&d.operation==='download'?'正在下载…':'下载更新'}</button>`;
+ return `<section class="distribution-card desktop-updates">${heading}
+   <div class="card update-details">
+     <div class="release-versions">
+       <div><span>当前版本</span><strong>${d.currentVersion?'v'+esc(d.currentVersion):'—'}</strong></div>
+       <div><span>最新版本</span><strong>${latestLabel}</strong></div>
+       ${metadataCurrent?`<div><span>发布日期</span><strong class="release-date">${new Date(latest.publishedAt).toLocaleDateString('zh-CN')}</strong></div>`:''}
+     </div>
+     <div class="setting-row automatic-update-row"><label for="automatic-updates">自动更新</label><input id="automatic-updates" data-auto-update type="checkbox" ${d.automatic?'checked':''} ${!d.preferenceReady||d.preferenceSaving?'disabled':''}></div>
+     <div class="release-actions">${action}${refresh}${d.manualCheck&&metadataCurrent&&!d.available&&!visibleError?'<span class="release-status">当前版本无需更新</span>':''}</div>
+     <div id="update-progress" ${visibleBusy&&d.operation==='download'?'':'hidden'}><progress id="update-bar" ${d.total?`value="${d.downloaded}" max="${d.total}"`:''}></progress><span id="update-percent">${d.total?Math.min(100,Math.floor(d.downloaded/d.total*100))+'%':'正在下载'}</span></div>
+     ${info}
+   </div></section>`;
 }
 function renderUpdateStatus(){
  const ready=$('update-ready');if(ready){ready.hidden=!window.water.desktop||!isUpdateReady();ready.textContent='重启并更新';ready.onclick=confirmUpdate;}

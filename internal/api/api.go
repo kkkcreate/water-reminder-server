@@ -99,9 +99,15 @@ func New(db *sql.DB, c Config) http.Handler {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		if r.URL.Path != "/" && (!strings.HasSuffix(r.URL.Path, ".js") && !strings.HasSuffix(r.URL.Path, ".css") && !strings.HasSuffix(r.URL.Path, ".html") && r.URL.Path != "/favicon.ico" && r.URL.Path != "/assets/logo.png") {
-			http.NotFound(w, r)
-			return
+		switch r.URL.Path {
+		case "/", "/favicon.ico", "/assets/logo.png":
+		case "/assets/desktop.svg":
+			w.Header().Set("Content-Type", "image/svg+xml")
+		default:
+			if !strings.HasSuffix(r.URL.Path, ".js") && !strings.HasSuffix(r.URL.Path, ".css") && !strings.HasSuffix(r.URL.Path, ".html") {
+				http.NotFound(w, r)
+				return
+			}
 		}
 		w.Header().Set("Cache-Control", "no-cache")
 		files.ServeHTTP(w, r)
