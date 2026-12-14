@@ -1,5 +1,17 @@
-const webNotifications={started:false,busy:false,registration:null,database:null,due:0,error:'',pending:false,signature:''};
+const webNotifications={started:false,busy:false,registration:null,database:null,due:0,error:'',notice:null,signature:''};
 const reminderTag='qingyin-water-reminder';
+const closedReminderKey='qingyin-closed-reminder';
+function reminderClosed(id){
+ if(!id)return;
+ // 通知中心列表可能滞后，按编号忽略已经关闭的那一条。
+ try{localStorage.setItem(closedReminderKey,id);}catch{}
+ if(webNotifications.notice?.id!==id)return;
+ webNotifications.notice=null;
+ if($('reminder-status'))$('reminder-status').textContent=browserReminderText();
+}
+function wasReminderClosed(id){
+ try{return !!id&&localStorage.getItem(closedReminderKey)===id;}catch{return false;}
+}
 function isWaterReminder(n){return n.tag===reminderTag||n.tag?.startsWith(reminderTag+'-');}
 function browserNotificationsSupported(){return window.isSecureContext&&'Notification'in window&&'serviceWorker'in navigator&&'indexedDB'in window;}
 function browserNotificationsEnabled(){try{return localStorage.getItem('qingyin-notifications')==='true';}catch{return false;}}
@@ -27,7 +39,7 @@ async function currentWaterReminders(registration){
 // 旧版没有测试标记，按原通知标题兼容。
 function isTestReminder(n){return n.data?.test||n.title==='轻饮 · 测试通知';}
 function isPendingReminder(n){
- if(isTestReminder(n))return false;
+ if(isTestReminder(n)||wasReminderClosed(n.data?.id))return false;
  if(n.data?.accountId!==undefined&&n.data.accountId!==(state.account?.user.id??null))return false;
  const sent=n.data?.sentAt||n.timestamp;
  if(!sent)return true;
@@ -39,12 +51,13 @@ async function showBrowserNotification(test=false){
  else if(!browserNotificationsEnabled()||Notification.permission!=='granted')return;
  const registration=await notificationRegistration(),active=await currentWaterReminders(registration);
  if(!test&&(!browserNotificationsEnabled()||Notification.permission!=='granted'))return;
- if(!test&&active?.some(isPendingReminder)){webNotifications.pending=true;return;}
+ if(!test&&active?.some(isPendingReminder))return;
  // 共用标签防止并发发送时堆叠，每次实际发出的提醒仍有独立的记水编号。
  const id=crypto.randomUUID(),quickAmounts=[...(state.settings.quickAmounts||[450,500])];
  await registration.showNotification(test?'轻饮 · 测试通知':'轻饮 · 该喝水了',{body:test?'可以直接记录一杯水。':'喝一杯水，休息一下。',icon:'/assets/logo.png',badge:'/assets/logo.png',tag:reminderTag,renotify:test||active!==null,silent:true,requireInteraction:!test,actions:quickAmounts.map((amount,index)=>({action:`quick-${index}`,title:`喝了 ${amount} ml`})),data:{url:'/?page=today',source:reminderTag,id,test,sentAt:Date.now(),quickAmounts,accountId:state.account?.user.id??null}});
  for(const n of active||[])if(n.tag!==reminderTag)n.close();
- webNotifications.pending=!test;
+ // 只有实际发出提醒时短暂提示，不能根据系统通知列表反复恢复文案。
+ webNotifications.notice=test||wasReminderClosed(id)?null:{id,until:Date.now()+8000};
 }
 function reminderDatabase(){
  if(!webNotifications.database)webNotifications.database=new Promise((resolve,reject)=>{const open=indexedDB.open('qingyin-reminders',1);open.onupgradeneeded=()=>open.result.createObjectStore('schedule');open.onerror=()=>reject(Error('无法保存通知设置'));open.onsuccess=()=>resolve(open.result);}).catch(e=>{webNotifications.database=null;throw e;});
@@ -72,14 +85,12 @@ async function tickBrowserReminder(){
   const plan=browserReminderPlan(state,Date.now()),claim=await claimBrowserReminder(plan,Date.now());
   webNotifications.due=claim.due;
   if(claim.fire)await showBrowserNotification();
-  else if(webNotifications.pending||webNotifications.signature!==plan.signature){
+  else if(webNotifications.notice||webNotifications.signature!==plan.signature){
    const registration=await navigator.serviceWorker.getRegistration();
    const active=registration&&await currentWaterReminders(registration);
-   webNotifications.pending=false;
-   for(const n of active||[]){
-    if(isPendingReminder(n))webNotifications.pending=true;
-    else if(!isTestReminder(n))n.close();
-   }
+   for(const n of active||[])if(!isTestReminder(n)&&!isPendingReminder(n))n.close();
+   const notice=webNotifications.notice;
+   if(notice&&(notice.until<=Date.now()||!active?.some(n=>n.data?.id===notice.id&&isPendingReminder(n))))webNotifications.notice=null;
   }
   webNotifications.signature=plan.signature;
   webNotifications.error='';
@@ -91,9 +102,9 @@ function browserReminderText(){
  if(!browserNotificationsEnabled()||Notification.permission!=='granted')return '浏览器通知未开启';
  if(webNotifications.error)return '浏览器通知暂不可用';
  const plan=browserReminderPlan(state,Date.now());if(!plan.enabled)return '提醒已暂停';if(!plan.active)return '非提醒时段';if(plan.met)return '今日已达标';
- if(webNotifications.pending)return '该喝水了，请查看系统通知或直接记水';
+ const hint=webNotifications.notice?.until>Date.now()?'该喝水了 · ':'';
  const seconds=Math.max(0,Math.ceil((webNotifications.due-Date.now())/1000)),hours=Math.floor(seconds/3600),minutes=Math.floor(seconds/60)%60,rest=seconds%60;
- return '下次提醒 '+(hours?`${hours}小时${String(minutes).padStart(2,'0')}分${String(rest).padStart(2,'0')}秒`:minutes?`${minutes}分${String(rest).padStart(2,'0')}秒`:`${rest}秒`);
+ return hint+'下次提醒 '+(hours?`${hours}小时${String(minutes).padStart(2,'0')}分${String(rest).padStart(2,'0')}秒`:minutes?`${minutes}分${String(rest).padStart(2,'0')}秒`:`${rest}秒`);
 }
 function bindBrowserNotifications(){
  const button=$('web-notification-toggle');if(!button)return;
@@ -101,7 +112,7 @@ function bindBrowserNotifications(){
   button.disabled=true;
   try{
    if(browserNotificationsEnabled()&&Notification.permission==='granted'){
-    localStorage.setItem('qingyin-notifications','false');webNotifications.pending=false;
+    localStorage.setItem('qingyin-notifications','false');webNotifications.notice=null;
     const registration=await navigator.serviceWorker.getRegistration();
     for(const n of await registration?.getNotifications?.()||[])if(isWaterReminder(n)||n.data?.source===reminderTag)n.close();
    }else{
@@ -120,5 +131,8 @@ function startBrowserNotifications(){
  window.addEventListener('focus',()=>{tickBrowserReminder();if(page==='settings'&&!document.querySelector('#settings-form:focus-within'))render();});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)tickBrowserReminder();});
  window.addEventListener('storage',e=>{if(e.key==='qingyin-notifications'){tickBrowserReminder();if(page==='settings')render();}});
- navigator.serviceWorker?.addEventListener('message',e=>{if(e.data?.type==='qingyin-open-today')navigatePage('today');});
+ navigator.serviceWorker?.addEventListener('message',e=>{
+  if(e.data?.type==='qingyin-reminder-closed')reminderClosed(e.data.id);
+  if(e.data?.type==='qingyin-open-today')navigatePage('today');
+ });
 }

@@ -38,7 +38,17 @@ async function openToday() {
  const page=pages.find(client=>new URL(client.url).origin===self.location.origin&&!new URL(client.url).pathname.startsWith('/admin'));
  if(page){await page.focus();page.postMessage({type:'qingyin-open-today'});}else await self.clients.openWindow('/?page=today');
 }
+function reportReminderClosed(event){
+ const data=event.notification.data;
+ if(data?.source!=='qingyin-water-reminder'||!data.id||data.test)return;
+ event.waitUntil((async()=>{
+  const pages=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+  for(const page of pages)page.postMessage({type:'qingyin-reminder-closed',id:data.id});
+ })());
+}
+self.addEventListener('notificationclose',reportReminderClosed);
 self.addEventListener('notificationclick',event=>{
+ reportReminderClosed(event);
  event.notification.close();
  if(event.action==='dismiss')return;
  event.waitUntil((async()=>{
