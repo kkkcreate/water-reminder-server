@@ -2,6 +2,20 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; user-select: none; }
 body { position: relative; display: grid; place-items: center; }
+/* 对齐原画中的球心，所有帧共用同一坐标。窗口四周留出阴影和拖动余量。 */
+.ball-stage { position: relative; width: 182px; height: 256px; }
+.ball-stage, .ball-stage * {
+  -webkit-user-select: none; user-select: none; -webkit-user-drag: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.ball-stage .water-ball { position: absolute; left: 10px; bottom: 10px; }
+#miaomiao {
+  position: absolute; left: 60px; top: 8px; width: 112px; height: 212px;
+  background: url("../assets/miaomiao-sip.webp") no-repeat 0 0 / 400% 300%;
+  cursor: grab; touch-action: none;
+  clip-path: polygon(0 0, 74px 0, 90px 60px, 90px 99px, 100% 133px, 100% 100%, 56px 100%, 54px 140px, 9px 140px, 9px 67px, 0 60px);
+}
+#miaomiao:active { cursor: grabbing; }
 .water-ball { position: relative; width: 124px; height: 124px; border-radius: 50%; overflow: hidden; cursor: grab; touch-action: none; isolation: isolate; border: 0; background: radial-gradient(circle at 32% 22%, #fffffffa, #e3f5eee6 55%, #bbdecfef); box-shadow: inset 0 0 0 1px #ffffffaa, inset -4px -7px 13px #24664f26, 0 4px 8px #133e3228; }
 .water-ball:active { cursor: grabbing; }
 .water { position: absolute; inset: 0; transform: translateY(var(--level, 100%)); transition: transform 1.1s cubic-bezier(.22,.61,.36,1); }
