@@ -73,7 +73,7 @@ function chart(data, large=false) {
 }
 function reminderText() {
   const r=state.runtime,s=state.settings;
-  if(r.web)return browserReminderText();
+  if(r.web)return window.water.notifications.status();
   if(!s.enabled)return '提醒已暂停';
   if(r.blocked)return '提醒已暂停';
   if(r.met)return '今日已达标';
@@ -144,7 +144,7 @@ function settingsPage() {
  '<section class="card setting-card"><h2>'+uiIcon('bell')+'提醒设置</h2>'+row('定时提醒','<input aria-label="定时提醒" name="enabled" type="checkbox" '+(s.enabled?'checked':'')+'>')+
  row('提醒间隔','<label class="input-unit"><input aria-label="提醒间隔" name="interval" type="number" min="1" max="240" value="'+s.interval+'" required>分钟</label>')+
  row('提醒时段','<div class="inline time-range"><input aria-label="开始时间" name="start" type="time" value="'+s.start+'" required><span>至</span><input aria-label="结束时间" name="end" type="time" value="'+s.end+'" required></div>')+
- (window.water.desktop?row('提醒位置','<div class="inline reminder-placement"><select aria-label="提醒位置" id="placement" name="placement"><option value="center" '+(s.placement==='center'?'selected':'')+'>屏幕中间</option><option value="corner" '+(s.placement==='corner'?'selected':'')+'>右下角</option></select>'+(window.water.desktop?'<button type="button" class="secondary" id="preview">预览</button>':'')+'</div>'):row('浏览器通知',browserNotificationControls()))+
+ (window.water.desktop?row('提醒位置','<div class="inline reminder-placement"><select aria-label="提醒位置" id="placement" name="placement"><option value="center" '+(s.placement==='center'?'selected':'')+'>屏幕中间</option><option value="corner" '+(s.placement==='corner'?'selected':'')+'>右下角</option></select>'+(window.water.desktop?'<button type="button" class="secondary" id="preview">预览</button>':'')+'</div>'):row('浏览器通知',window.water.notifications.controls()))+
  row('达标后暂停提醒','<input aria-label="达标后暂停提醒" name="stopAtGoal" type="checkbox" '+(s.stopAtGoal?'checked':'')+'>')+'</section>'+
  '<section class="card setting-card"><h2>'+uiIcon('sliders')+'应用设置</h2>'+(window.water.desktop?row('显示桌面悬浮球','<input aria-label="显示桌面悬浮球" data-floating-ball type="checkbox" disabled>')+row('双击悬浮球加水量','<label class="input-unit"><input aria-label="双击悬浮球加水量" data-floating-ball-amount type="number" min="1" max="5000" step="1" value="200" required disabled>ml</label>')+row('自动更新','<input aria-label="自动更新" data-auto-update type="checkbox">')+row(startupLabel,'<input aria-label="'+startupLabel+'" name="autoStart" type="checkbox" '+(s.autoStart?'checked':'')+'>')+row('关闭窗口时','<select aria-label="关闭窗口时" name="closeAction"><option value="tray" '+(s.closeAction!=='exit'?'selected':'')+'>'+hideLabel+'</option><option value="exit" '+(s.closeAction==='exit'?'selected':'')+'>直接退出</option></select>'):'')+
  row('数据备份','<div class="inline backup-actions"><button type="button" class="secondary" id="export">导出备份</button><button type="button" class="secondary" id="import">导入备份</button></div>')+'</section></form>';
@@ -188,7 +188,7 @@ function bindSettings() {
   ballAmount.onchange=saveAmount;
   ballAmount.oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>{if(ballAmount.checkValidity())saveAmount();},400);};
  }
- bindBrowserNotifications();
+ window.water.notifications?.bind();
  if($('preview'))$('preview').onclick=()=>run(()=>window.water.preview($('placement').value));
  $('export').onclick=()=>run(()=>window.water.export());
  $('import').onclick=()=>run(async()=>{if(await window.water.import()){state=await window.water.getState();render();}});
@@ -232,6 +232,6 @@ window.water.subscribe(next=>{
   state=next;lastDay=key();if(changed&&page!=='settings')render();else if($('reminder-status'))$('reminder-status').textContent=reminderText();
 });
 document.querySelector('.brand').addEventListener('click',event=>{event.preventDefault();navigatePage('today');});
-run(async()=>{state=await window.water.getState();if(state.runtime.authNotice){page='account';syncPageUrl(true);}render();if(!state.runtime.smoke){startAutomaticUpdates();startReleaseWatch();startBrowserNotifications();}});
+run(async()=>{state=await window.water.getState();if(state.runtime.authNotice){page='account';syncPageUrl(true);}render();if(!state.runtime.smoke){startAutomaticUpdates();startReleaseWatch();window.water.notifications?.start();}});
 
 setInterval(()=>{if(state&&$("reminder-status"))$("reminder-status").textContent=reminderText();},1000);

@@ -140,3 +140,5 @@ function startBrowserNotifications(){
   if(e.data?.type==='qingyin-open-today')navigatePage('today');
  });
 }
+
+window.water.notifications={start:startBrowserNotifications,bind:bindBrowserNotifications,status:browserReminderText,controls:browserNotificationControls};
