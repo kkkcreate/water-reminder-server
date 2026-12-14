@@ -1,4 +1,6 @@
 const webNotifications={started:false,busy:false,registration:null,database:null,due:0,error:''};
+const reminderTag='qingyin-water-reminder';
+function isWaterReminder(n){return n.tag===reminderTag||n.tag?.startsWith(reminderTag+'-');}
 function browserNotificationsSupported(){return window.isSecureContext&&'Notification'in window&&'serviceWorker'in navigator&&'indexedDB'in window;}
 function browserNotificationsEnabled(){try{return localStorage.getItem('qingyin-notifications')==='true';}catch{return false;}}
 function browserNotificationControls(){
@@ -17,10 +19,15 @@ async function notificationRegistration(){
 async function showBrowserNotification(test=false){
  if(!browserNotificationsEnabled()||Notification.permission!=='granted')return;
  const registration=await notificationRegistration();
+ // 旧版在标签后附加随机编号。保留未关闭的原通知，跳过本轮，不影响记录失败提示。
+ if((await registration.getNotifications()).some(isWaterReminder)){
+  if(test)toast('已有喝水提醒，请先关闭后再测试');
+  return;
+ }
  if(!browserNotificationsEnabled()||Notification.permission!=='granted')return;
- // 每条通知独立保留，避免同一标识导致后续测试仅静默替换已有通知。
+ // 共用标签防止并发发送时堆叠，每次实际发出的提醒仍有独立的记水编号。
  const id=crypto.randomUUID(),quickAmounts=[...(state.settings.quickAmounts||[450,500])];
- await registration.showNotification(test?'轻饮 · 测试通知':'轻饮 · 该喝水了',{body:test?'可以直接记录一杯水。':'喝一杯水，休息一下。',icon:'/assets/logo.png',badge:'/assets/logo.png',tag:`qingyin-water-reminder-${id}`,silent:true,requireInteraction:true,actions:quickAmounts.map((amount,index)=>({action:`quick-${index}`,title:`喝了 ${amount} ml`})),data:{url:'/?page=today',source:'qingyin-water-reminder',id,quickAmounts,accountId:state.account?.user.id??null}});
+ await registration.showNotification(test?'轻饮 · 测试通知':'轻饮 · 该喝水了',{body:test?'可以直接记录一杯水。':'喝一杯水，休息一下。',icon:'/assets/logo.png',badge:'/assets/logo.png',tag:reminderTag,silent:true,requireInteraction:true,actions:quickAmounts.map((amount,index)=>({action:`quick-${index}`,title:`喝了 ${amount} ml`})),data:{url:'/?page=today',source:'qingyin-water-reminder',id,quickAmounts,accountId:state.account?.user.id??null}});
 }
 function reminderDatabase(){
  if(!webNotifications.database)webNotifications.database=new Promise((resolve,reject)=>{const open=indexedDB.open('qingyin-reminders',1);open.onupgradeneeded=()=>open.result.createObjectStore('schedule');open.onerror=()=>reject(Error('无法保存通知设置'));open.onsuccess=()=>resolve(open.result);}).catch(e=>{webNotifications.database=null;throw e;});
@@ -61,7 +68,7 @@ function bindBrowserNotifications(){
   button.disabled=true;
   try{
    if(browserNotificationsEnabled()&&Notification.permission==='granted'){
-    localStorage.setItem('qingyin-notifications','false');const registration=await navigator.serviceWorker.getRegistration();for(const n of await registration?.getNotifications()||[])if(n.tag==='qingyin-water-reminder'||n.data?.source==='qingyin-water-reminder')n.close();
+    localStorage.setItem('qingyin-notifications','false');const registration=await navigator.serviceWorker.getRegistration();for(const n of await registration?.getNotifications()||[])if(isWaterReminder(n)||n.data?.source===reminderTag)n.close();
    }else{
     const permission=Notification.permission==='default'?await Notification.requestPermission():Notification.permission;
     if(permission!=='granted')throw Error('请在浏览器地址栏的网站设置中允许通知');
