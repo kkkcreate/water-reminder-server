@@ -1,16 +1,9 @@
-const webNotifications={started:false,busy:false,registration:null,database:null,due:0,error:'',notice:null,signature:''};
+const webNotifications={started:false,busy:false,timer:null,registration:null,database:null,due:0,error:'',notice:null,signature:''};
 const reminderTag='qingyin-water-reminder';
-const closedReminderKey='qingyin-closed-reminder';
 function reminderClosed(id){
- if(!id)return;
- // 通知中心列表可能滞后，按编号忽略已经关闭的那一条。
- try{localStorage.setItem(closedReminderKey,id);}catch{}
- if(webNotifications.notice?.id!==id)return;
+ if(!id||webNotifications.notice?.id!==id)return;
  webNotifications.notice=null;
  if($('reminder-status'))$('reminder-status').textContent=browserReminderText();
-}
-function wasReminderClosed(id){
- try{return !!id&&localStorage.getItem(closedReminderKey)===id;}catch{return false;}
 }
 function isWaterReminder(n){return n.tag===reminderTag||n.tag?.startsWith(reminderTag+'-');}
 function browserNotificationsSupported(){return window.isSecureContext&&'Notification'in window&&'serviceWorker'in navigator&&'indexedDB'in window;}
@@ -38,26 +31,31 @@ async function currentWaterReminders(registration){
 }
 // 旧版没有测试标记，按原通知标题兼容。
 function isTestReminder(n){return n.data?.test||n.title==='轻饮 · 测试通知';}
-function isPendingReminder(n){
- if(isTestReminder(n)||wasReminderClosed(n.data?.id))return false;
- if(n.data?.accountId!==undefined&&n.data.accountId!==(state.account?.user.id??null))return false;
+function isObsoleteReminder(n){
+ if(isTestReminder(n))return false;
+ if(n.data?.accountId!==undefined&&n.data.accountId!==(state.account?.user.id??null))return true;
  const sent=n.data?.sentAt||n.timestamp;
- if(!sent)return true;
+ if(!sent)return false;
  const day=key();
- return key(new Date(sent))===day&&!state.records.some(r=>r.day===day&&Date.parse(r.at)>sent);
+ return key(new Date(sent))!==day||state.records.some(r=>r.day===day&&Date.parse(r.at)>sent);
 }
 async function showBrowserNotification(test=false){
  if(test)await requireNotificationPermission();
  else if(!browserNotificationsEnabled()||Notification.permission!=='granted')return;
- const registration=await notificationRegistration(),active=await currentWaterReminders(registration);
+ const registration=await notificationRegistration();
  if(!test&&(!browserNotificationsEnabled()||Notification.permission!=='granted'))return;
- if(!test&&active?.some(isPendingReminder))return;
- // 共用标签防止并发发送时堆叠，每次实际发出的提醒仍有独立的记水编号。
+ // 关闭横幅后通知中心仍可能保留记录。只由到期计划决定发送，共用标签替换旧通知。
  const id=crypto.randomUUID(),quickAmounts=[...(state.settings.quickAmounts||[450,500])];
- await registration.showNotification(test?'轻饮 · 测试通知':'轻饮 · 该喝水了',{body:test?'可以直接记录一杯水。':'喝一杯水，休息一下。',icon:'/assets/logo.png',badge:'/assets/logo.png',tag:reminderTag,renotify:test||active!==null,silent:true,requireInteraction:!test,actions:quickAmounts.map((amount,index)=>({action:`quick-${index}`,title:`喝了 ${amount} ml`})),data:{url:'/?page=today',source:reminderTag,id,test,sentAt:Date.now(),quickAmounts,accountId:state.account?.user.id??null}});
- for(const n of active||[])if(n.tag!==reminderTag)n.close();
- // 只有实际发出提醒时短暂提示，不能根据系统通知列表反复恢复文案。
- webNotifications.notice=test||wasReminderClosed(id)?null:{id,until:Date.now()+8000};
+ const sentAt=Date.now();
+ await registration.showNotification(test?'轻饮 · 测试通知':'轻饮 · 该喝水了',{
+  body:test?'可以直接记录一杯水。':'喝一杯水，休息一下。',icon:'/assets/logo.png',badge:'/assets/logo.png',
+  tag:reminderTag,renotify:true,silent:true,requireInteraction:!test,
+  actions:quickAmounts.map((amount,index)=>({action:`quick-${index}`,title:`喝了 ${amount} ml`})),
+  data:{url:'/?page=today',source:reminderTag,id,test,sentAt,quickAmounts,accountId:state.account?.user.id??null}
+ });
+ webNotifications.notice=test?null:{id,until:sentAt+8000};
+ // 旧版使用独立标签，只在发送成功后清理这些历史记录。
+ for(const n of await currentWaterReminders(registration)||[])if(n.tag!==reminderTag)n.close();
 }
 function reminderDatabase(){
  if(!webNotifications.database)webNotifications.database=new Promise((resolve,reject)=>{const open=indexedDB.open('qingyin-reminders',1);open.onupgradeneeded=()=>open.result.createObjectStore('schedule');open.onerror=()=>reject(Error('无法保存通知设置'));open.onsuccess=()=>resolve(open.result);}).catch(e=>{webNotifications.database=null;throw e;});
@@ -88,13 +86,19 @@ async function tickBrowserReminder(){
   else if(webNotifications.notice||webNotifications.signature!==plan.signature){
    const registration=await navigator.serviceWorker.getRegistration();
    const active=registration&&await currentWaterReminders(registration);
-   for(const n of active||[])if(!isTestReminder(n)&&!isPendingReminder(n))n.close();
+   for(const n of active||[])if(isObsoleteReminder(n))n.close();
    const notice=webNotifications.notice;
-   if(notice&&(notice.until<=Date.now()||!active?.some(n=>n.data?.id===notice.id&&isPendingReminder(n))))webNotifications.notice=null;
+   if(notice&&(notice.until<=Date.now()||!active?.some(n=>n.data?.id===notice.id&&!isObsoleteReminder(n))))webNotifications.notice=null;
   }
   webNotifications.signature=plan.signature;
   webNotifications.error='';
- }catch(e){webNotifications.error=e.message||String(e);}finally{webNotifications.busy=false;}
+ }catch(e){webNotifications.error=e.message||String(e);}finally{
+  webNotifications.busy=false;
+  // 刷新页面后仍按原到期时间唤醒，避免再等一轮固定轮询。
+  clearTimeout(webNotifications.timer);
+  const remaining=webNotifications.due-Date.now();
+  webNotifications.timer=setTimeout(tickBrowserReminder,remaining>0?Math.min(10000,remaining):10000);
+ }
 }
 function browserReminderText(){
  if(!browserNotificationsSupported())return '当前浏览器不支持通知';
@@ -126,7 +130,7 @@ function bindBrowserNotifications(){
 }
 function startBrowserNotifications(){
  if(window.water.desktop||webNotifications.started)return;webNotifications.started=true;
- tickBrowserReminder();setInterval(tickBrowserReminder,10000);
+ tickBrowserReminder();
  window.water.subscribe(()=>tickBrowserReminder());
  window.addEventListener('focus',()=>{tickBrowserReminder();if(page==='settings'&&!document.querySelector('#settings-form:focus-within'))render();});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)tickBrowserReminder();});
