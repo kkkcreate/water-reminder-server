@@ -1,12 +1,12 @@
-const webNotifications={started:false,busy:false,registration:null,database:null,due:0,error:''};
+const webNotifications={started:false,busy:false,registration:null,database:null,due:0,error:'',pending:false,signature:''};
 const reminderTag='qingyin-water-reminder';
 function isWaterReminder(n){return n.tag===reminderTag||n.tag?.startsWith(reminderTag+'-');}
 function browserNotificationsSupported(){return window.isSecureContext&&'Notification'in window&&'serviceWorker'in navigator&&'indexedDB'in window;}
 function browserNotificationsEnabled(){try{return localStorage.getItem('qingyin-notifications')==='true';}catch{return false;}}
 function browserNotificationControls(){
- if(!browserNotificationsSupported())return '<span class="muted">当前浏览器不支持通知</span>';
+ if(!browserNotificationsSupported())return '<span class="muted">当前浏览器不支持通知</span><button type="button" class="secondary" id="web-notification-test" disabled>测试通知</button>';
  const enabled=browserNotificationsEnabled()&&Notification.permission==='granted';
- return `<div class="inline"><button type="button" class="secondary" id="web-notification-toggle">${enabled?'关闭通知':Notification.permission==='denied'?'通知已被阻止':'开启通知'}</button>${enabled?'<button type="button" class="secondary" id="web-notification-test">测试通知</button>':''}</div>`;
+ return `<div class="inline"><button type="button" class="secondary" id="web-notification-toggle">${enabled?'关闭通知':Notification.permission==='denied'?'通知已被阻止':'开启通知'}</button><button type="button" class="secondary" id="web-notification-test">测试通知</button></div>`;
 }
 async function notificationRegistration(){
  if(webNotifications.registration)return webNotifications.registration;
@@ -16,18 +16,35 @@ async function notificationRegistration(){
  }
  webNotifications.registration=registration;return registration;
 }
+async function requireNotificationPermission(){
+ const permission=Notification.permission==='default'?await Notification.requestPermission():Notification.permission;
+ if(permission!=='granted')throw Error('请在浏览器地址栏的网站设置中允许通知');
+}
+async function currentWaterReminders(registration){
+ // 部分浏览器能发送但无法读取通知列表，此时仍可通过共用标签避免堆叠。
+ try{return (await registration.getNotifications()).filter(isWaterReminder);}catch{return null;}
+}
+// 旧版没有测试标记，按原通知标题兼容。
+function isTestReminder(n){return n.data?.test||n.title==='轻饮 · 测试通知';}
+function isPendingReminder(n){
+ if(isTestReminder(n))return false;
+ if(n.data?.accountId!==undefined&&n.data.accountId!==(state.account?.user.id??null))return false;
+ const sent=n.data?.sentAt||n.timestamp;
+ if(!sent)return true;
+ const day=key();
+ return key(new Date(sent))===day&&!state.records.some(r=>r.day===day&&Date.parse(r.at)>sent);
+}
 async function showBrowserNotification(test=false){
- if(!browserNotificationsEnabled()||Notification.permission!=='granted')return;
- const registration=await notificationRegistration();
- // 旧版在标签后附加随机编号。保留未关闭的原通知，跳过本轮，不影响记录失败提示。
- if((await registration.getNotifications()).some(isWaterReminder)){
-  if(test)toast('已有喝水提醒，请先关闭后再测试');
-  return;
- }
- if(!browserNotificationsEnabled()||Notification.permission!=='granted')return;
+ if(test)await requireNotificationPermission();
+ else if(!browserNotificationsEnabled()||Notification.permission!=='granted')return;
+ const registration=await notificationRegistration(),active=await currentWaterReminders(registration);
+ if(!test&&(!browserNotificationsEnabled()||Notification.permission!=='granted'))return;
+ if(!test&&active?.some(isPendingReminder)){webNotifications.pending=true;return;}
  // 共用标签防止并发发送时堆叠，每次实际发出的提醒仍有独立的记水编号。
  const id=crypto.randomUUID(),quickAmounts=[...(state.settings.quickAmounts||[450,500])];
- await registration.showNotification(test?'轻饮 · 测试通知':'轻饮 · 该喝水了',{body:test?'可以直接记录一杯水。':'喝一杯水，休息一下。',icon:'/assets/logo.png',badge:'/assets/logo.png',tag:reminderTag,silent:true,requireInteraction:true,actions:quickAmounts.map((amount,index)=>({action:`quick-${index}`,title:`喝了 ${amount} ml`})),data:{url:'/?page=today',source:'qingyin-water-reminder',id,quickAmounts,accountId:state.account?.user.id??null}});
+ await registration.showNotification(test?'轻饮 · 测试通知':'轻饮 · 该喝水了',{body:test?'可以直接记录一杯水。':'喝一杯水，休息一下。',icon:'/assets/logo.png',badge:'/assets/logo.png',tag:reminderTag,renotify:test||active!==null,silent:true,requireInteraction:!test,actions:quickAmounts.map((amount,index)=>({action:`quick-${index}`,title:`喝了 ${amount} ml`})),data:{url:'/?page=today',source:reminderTag,id,test,sentAt:Date.now(),quickAmounts,accountId:state.account?.user.id??null}});
+ for(const n of active||[])if(n.tag!==reminderTag)n.close();
+ webNotifications.pending=!test;
 }
 function reminderDatabase(){
  if(!webNotifications.database)webNotifications.database=new Promise((resolve,reject)=>{const open=indexedDB.open('qingyin-reminders',1);open.onupgradeneeded=()=>open.result.createObjectStore('schedule');open.onerror=()=>reject(Error('无法保存通知设置'));open.onsuccess=()=>resolve(open.result);}).catch(e=>{webNotifications.database=null;throw e;});
@@ -51,7 +68,22 @@ async function claimBrowserReminder(plan,now){
 async function tickBrowserReminder(){
  if(window.water.desktop||webNotifications.busy||!state||!browserNotificationsSupported()||!browserNotificationsEnabled()||Notification.permission!=='granted')return;
  webNotifications.busy=true;
- try{const plan=browserReminderPlan(state,Date.now()),claim=await claimBrowserReminder(plan,Date.now());webNotifications.due=claim.due;if(claim.fire)await showBrowserNotification();webNotifications.error='';}catch(e){webNotifications.error=e.message||String(e);}finally{webNotifications.busy=false;}
+ try{
+  const plan=browserReminderPlan(state,Date.now()),claim=await claimBrowserReminder(plan,Date.now());
+  webNotifications.due=claim.due;
+  if(claim.fire)await showBrowserNotification();
+  else if(webNotifications.pending||webNotifications.signature!==plan.signature){
+   const registration=await navigator.serviceWorker.getRegistration();
+   const active=registration&&await currentWaterReminders(registration);
+   webNotifications.pending=false;
+   for(const n of active||[]){
+    if(isPendingReminder(n))webNotifications.pending=true;
+    else if(!isTestReminder(n))n.close();
+   }
+  }
+  webNotifications.signature=plan.signature;
+  webNotifications.error='';
+ }catch(e){webNotifications.error=e.message||String(e);}finally{webNotifications.busy=false;}
 }
 function browserReminderText(){
  if(!browserNotificationsSupported())return '当前浏览器不支持通知';
@@ -59,6 +91,7 @@ function browserReminderText(){
  if(!browserNotificationsEnabled()||Notification.permission!=='granted')return '浏览器通知未开启';
  if(webNotifications.error)return '浏览器通知暂不可用';
  const plan=browserReminderPlan(state,Date.now());if(!plan.enabled)return '提醒已暂停';if(!plan.active)return '非提醒时段';if(plan.met)return '今日已达标';
+ if(webNotifications.pending)return '该喝水了，请查看系统通知或直接记水';
  const seconds=Math.max(0,Math.ceil((webNotifications.due-Date.now())/1000)),hours=Math.floor(seconds/3600),minutes=Math.floor(seconds/60)%60,rest=seconds%60;
  return '下次提醒 '+(hours?`${hours}小时${String(minutes).padStart(2,'0')}分${String(rest).padStart(2,'0')}秒`:minutes?`${minutes}分${String(rest).padStart(2,'0')}秒`:`${rest}秒`);
 }
@@ -68,10 +101,11 @@ function bindBrowserNotifications(){
   button.disabled=true;
   try{
    if(browserNotificationsEnabled()&&Notification.permission==='granted'){
-    localStorage.setItem('qingyin-notifications','false');const registration=await navigator.serviceWorker.getRegistration();for(const n of await registration?.getNotifications()||[])if(isWaterReminder(n)||n.data?.source===reminderTag)n.close();
+    localStorage.setItem('qingyin-notifications','false');webNotifications.pending=false;
+    const registration=await navigator.serviceWorker.getRegistration();
+    for(const n of await registration?.getNotifications?.()||[])if(isWaterReminder(n)||n.data?.source===reminderTag)n.close();
    }else{
-    const permission=Notification.permission==='default'?await Notification.requestPermission():Notification.permission;
-    if(permission!=='granted')throw Error('请在浏览器地址栏的网站设置中允许通知');
+    await requireNotificationPermission();
     await notificationRegistration();localStorage.setItem('qingyin-notifications','true');await tickBrowserReminder();
    }
    render();
