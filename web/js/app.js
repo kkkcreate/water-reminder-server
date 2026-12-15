@@ -60,14 +60,17 @@ function records(day) {
     </div>`;
   }).join('')}</div>`;
 }
-function chart(data, large=false) {
+function chart(data, {large=false,monthly=false}={}) {
   const width=680,height=large?262:224,left=73,right=32,top=35,bottom=35,plotW=width-left-right,plotH=height-top-bottom;
-  const max=Math.max(1000,...data.map(d=>Math.max(d.amount,d.goal||0)))*1.15;
+  // 首次设置前仅延伸每日参考线，不回填历史目标或月度合计。
+  const reference=monthly?null:(data.find(d=>d.goal!=null)?.goal??state.settings.goal);
+  const targets=data.map(d=>d.goal??reference);
+  const max=Math.max(1000,...data.map(d=>d.amount),...targets)*1.15;
   const x=i=>left+(data.length===1?plotW/2:i*plotW/(data.length-1)),y=v=>top+plotH-v/max*plotH;
   const pts=data.map((d,i)=>`${x(i)},${y(d.amount)}`);
   const line=pts.join(' '),area=`${left},${top+plotH} ${line} ${width-right},${top+plotH}`;
   const grid=[0,.5,1].map(r=>`<line class="gridline" x1="${left}" x2="${width-right}" y1="${y(max*r)}" y2="${y(max*r)}"/><text x="0" y="${y(max*r)+3}">${Math.round(max*r)}</text>`).join('');
-  const target=data.map((d,i)=>d.goal===null?'':`${i===0||data[i-1].goal===null?'M':'L'}${x(i)} ${y(d.goal)}`).join(' ');
+  const target=targets.map((value,i)=>value===null?'':`${i===0||targets[i-1]===null?'M':'L'}${x(i)} ${y(value)}`).join(' ');
   const step=Math.max(1,Math.ceil(data.length/8));
   return `<svg class="chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="饮水量趋势，绿色为饮水量，虚线为目标，单位毫升"><text x="0" y="12">ml</text>${grid}<polygon class="area" points="${area}"/><path class="target" d="${target}"/><polyline class="line" points="${line}"/>${data.map((d,i)=>`<circle cx="${x(i)}" cy="${y(d.amount)}" r="${data.length>40?2:4}" fill="#5c9e7e" stroke="white" stroke-width="2"><title>${d.day}：${d.amount} ml / 目标 ${d.goal??'未设置'} ml</title></circle>${i===data.length-1||(i%step===0&&data.length-1-i>=step*.65)?`<text text-anchor="middle" x="${x(i)}" y="${height-7}">${d.label||d.day.slice(5).replace('-','/')}</text>`:''}`).join('')}</svg><div class="legend"><span><i></i>实际饮水量</span><span><i class="goal-key"></i>目标饮水量</span></div>`;
 }
@@ -126,7 +129,7 @@ function statsPage(data) {
     for (const d of data) { const k=d.day.slice(0,7);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(d); }
     plotted=[...groups].map(([k,list])=>({day:k,label:`${Number(k.slice(5))}月`,amount:list.reduce((s,d)=>s+d.amount,0),goal:list.some(d=>d.goal!==null)?list.reduce((s,d)=>s+(d.goal||0),0):null}));
   }
-  return `<div class="stats-head"><div><h2>饮水统计</h2><div class="subtitle">${data[0].day} — ${key()}</div></div><div class="tabs">${[[7,'近一周'],[30,'近一月'],[365,'近一年']].map(([n,t])=>`<button data-period="${n}" class="${period===n?'active':''}">${t}</button>`).join('')}</div></div><div class="metrics">${[['累计饮水',...volume(sum).split(' ')],['日均饮水',...volume(tracked.length?Math.round(sum/tracked.length):0).split(' ')],['达标天数',met,'天'],['目标达成率',`${tracked.length?Math.round(met/tracked.length*100):0}%`,'']].map(([label,value,unit])=>`<section class="card metric"><label>${label}</label><strong>${value}${unit?`<small>${unit}</small>`:''}</strong></section>`).join('')}</div><section class="card stats-chart"><div class="card-heading"><h2>${period===365?'月度饮水趋势':'每日饮水趋势'}</h2></div>${chart(plotted,true)}</section><section id="daily-details" class="card"><h2>每日明细</h2><div class="table-scroll"><table class="day-table"><thead><tr><th>日期</th><th>饮水量</th><th>当日目标</th><th>完成情况</th></tr></thead><tbody></tbody></table></div></section>`;
+  return `<div class="stats-head"><div><h2>饮水统计</h2><div class="subtitle">${data[0].day} — ${key()}</div></div><div class="tabs">${[[7,'近一周'],[30,'近一月'],[365,'近一年']].map(([n,t])=>`<button data-period="${n}" class="${period===n?'active':''}">${t}</button>`).join('')}</div></div><div class="metrics">${[['累计饮水',...volume(sum).split(' ')],['日均饮水',...volume(tracked.length?Math.round(sum/tracked.length):0).split(' ')],['达标天数',met,'天'],['目标达成率',`${tracked.length?Math.round(met/tracked.length*100):0}%`,'']].map(([label,value,unit])=>`<section class="card metric"><label>${label}</label><strong>${value}${unit?`<small>${unit}</small>`:''}</strong></section>`).join('')}</div><section class="card stats-chart"><div class="card-heading"><h2>${period===365?'月度饮水趋势':'每日饮水趋势'}</h2></div>${chart(plotted,{large:true,monthly:period===365})}</section><section id="daily-details" class="card"><h2>每日明细</h2><div class="table-scroll"><table class="day-table"><thead><tr><th>日期</th><th>饮水量</th><th>当日目标</th><th>完成情况</th></tr></thead><tbody></tbody></table></div></section>`;
 }
 function calendarPage() {
   const first=(month.getDay()+6)%7,count=new Date(month.getFullYear(),month.getMonth()+1,0).getDate();
