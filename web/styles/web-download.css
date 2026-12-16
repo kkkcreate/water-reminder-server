@@ -1,0 +1,28 @@
+.download-detail a,.mac-install a,.mac-install summary{color:var(--green);font-weight:550}
+.download-detail a{display:inline-block;margin:-7px 0 -7px 10px;padding:7px 2px;text-underline-offset:3px}
+.mac-install{padding:20px 26px;scroll-margin-top:20px;font-size:13px;line-height:1.7;color:#465e54}
+.mac-install:focus-visible,.mac-install summary:focus-visible{outline:3px solid #33997599;outline-offset:1px}
+.mac-install .card-heading{flex-wrap:wrap;gap:4px 14px}
+.mac-install h3{font-size:17px;color:#202d28}
+.mac-install a{display:inline-flex;align-items:center;gap:4px;text-decoration:none}
+.mac-install a:hover,.mac-install summary:hover{text-decoration:underline;text-underline-offset:3px}
+.mac-install .ui-icon{width:15px;height:15px;transform:rotate(-45deg)}
+.mac-install ol{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;list-style:none;padding:0;margin:18px 0}
+.mac-install li{position:relative;padding-left:34px}
+.mac-install li::before{
+  content:counter(list-item);position:absolute;left:0;top:0;width:24px;height:24px;
+  border-radius:50%;background:var(--mint);color:var(--deep);font-weight:600;text-align:center;line-height:24px
+}
+.mac-install h4{margin:0;color:#202d28;font-size:14px;font-weight:600}
+.mac-install p{margin:5px 0 0}
+.mac-install li p{text-wrap:balance}
+.mac-install strong{font-weight:600;color:var(--deep);white-space:nowrap}
+.mac-safety{padding-top:14px;border-top:1px solid var(--border)}
+.mac-install summary{width:fit-content;cursor:pointer;padding:5px 0;border-radius:4px}
+.mac-install details{margin:6px 0 -5px}
+.mac-install details[open]{margin-bottom:0;padding-bottom:2px}
+.mac-install details p{margin:0}
+@media(max-width:980px){
+  .mac-install{padding:20px}
+  .mac-install ol{grid-template-columns:1fr;gap:16px;margin:16px 0}
+}
