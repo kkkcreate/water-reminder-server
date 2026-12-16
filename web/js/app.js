@@ -141,6 +141,11 @@ function settingsPage() {
  const mac=window.water.desktop&&downloadPlatform()==='macos';
  const startupLabel=mac?'登录时启动':'开机启动',hideLabel=mac?'隐藏到菜单栏':'最小化到托盘';
  const row=(label,control,description='')=>`<div class="setting-row"><div class="setting-name">${label}${description?`<small>${description}</small>`:''}</div>${control}</div>`;
+ const ballSettings=window.water.desktop?
+  row('显示桌面悬浮球','<input aria-label="显示桌面悬浮球" data-floating-ball type="checkbox" disabled>') +
+  row('双击悬浮球加水量','<label class="input-unit"><input aria-label="双击悬浮球加水量" data-floating-ball-amount type="number" min="1" max="5000" step="1" value="200" required disabled>ml</label>')+
+  row('悬浮球角色','<select aria-label="悬浮球角色" data-ball-character disabled><option value="miaomiao">猫娘喵喵</option><option value="kurapika">酷拉皮卡</option></select>','双击角色查看今日饮水进度')+
+  row('酷拉皮卡日语配音','<input aria-label="酷拉皮卡日语配音" type="checkbox" data-ball-voice disabled>','在本机播放合成语音，关闭后仍显示中文气泡'):'';
  return '<form id="settings-form" class="settings-wrap">'+
  '<section class="card setting-card"><h2>'+uiIcon('drop')+'饮水设置</h2>'+row('每日目标','<label class="input-unit"><input aria-label="每日目标" name="goal" type="number" min="100" max="10000" value="'+s.goal+'" required>ml</label>')+
  row('快捷饮水量','<div class="inline paired-amounts">'+q.map((n,i)=>'<label class="input-unit"><input aria-label="快捷饮水量 '+(i+1)+'" name="quick'+i+'" type="number" min="1" max="5000" value="'+n+'" required>ml</label>').join('')+'</div>','首页快捷添加的两种容量')+'</section>'+
@@ -149,7 +154,7 @@ function settingsPage() {
  row('提醒时段','<div class="inline time-range"><input aria-label="开始时间" name="start" type="time" value="'+s.start+'" required><span>至</span><input aria-label="结束时间" name="end" type="time" value="'+s.end+'" required></div>')+
  (window.water.desktop?row('提醒位置','<div class="inline reminder-placement"><select aria-label="提醒位置" id="placement" name="placement"><option value="center" '+(s.placement==='center'?'selected':'')+'>屏幕中间</option><option value="corner" '+(s.placement==='corner'?'selected':'')+'>右下角</option></select>'+(window.water.desktop?'<button type="button" class="secondary" id="preview">预览</button>':'')+'</div>'):row('浏览器通知',window.water.notifications.controls()))+
  row('达标后暂停提醒','<input aria-label="达标后暂停提醒" name="stopAtGoal" type="checkbox" '+(s.stopAtGoal?'checked':'')+'>')+'</section>'+
- '<section class="card setting-card"><h2>'+uiIcon('sliders')+'应用设置</h2>'+(window.water.desktop?row('显示桌面悬浮球','<input aria-label="显示桌面悬浮球" data-floating-ball type="checkbox" disabled>')+row('双击悬浮球加水量','<label class="input-unit"><input aria-label="双击悬浮球加水量" data-floating-ball-amount type="number" min="1" max="5000" step="1" value="200" required disabled>ml</label>')+row('自动更新','<input aria-label="自动更新" data-auto-update type="checkbox">')+row(startupLabel,'<input aria-label="'+startupLabel+'" name="autoStart" type="checkbox" '+(s.autoStart?'checked':'')+'>')+row('关闭窗口时','<select aria-label="关闭窗口时" name="closeAction"><option value="tray" '+(s.closeAction!=='exit'?'selected':'')+'>'+hideLabel+'</option><option value="exit" '+(s.closeAction==='exit'?'selected':'')+'>直接退出</option></select>'):'')+
+ '<section class="card setting-card"><h2>'+uiIcon('sliders')+'应用设置</h2>'+(window.water.desktop?ballSettings+row('自动更新','<input aria-label="自动更新" data-auto-update type="checkbox">')+row(startupLabel,'<input aria-label="'+startupLabel+'" name="autoStart" type="checkbox" '+(s.autoStart?'checked':'')+'>')+row('关闭窗口时','<select aria-label="关闭窗口时" name="closeAction"><option value="tray" '+(s.closeAction!=='exit'?'selected':'')+'>'+hideLabel+'</option><option value="exit" '+(s.closeAction==='exit'?'selected':'')+'>直接退出</option></select>'):'')+
  row('数据备份','<div class="inline backup-actions"><button type="button" class="secondary" id="export">导出备份</button><button type="button" class="secondary" id="import">导入备份</button></div>')+'</section></form>';
 }
 let settingsSaveQueue=Promise.resolve();
@@ -164,8 +169,9 @@ function bindSettings() {
   const signature=JSON.stringify(value);if(signature===lastValue)return;lastValue=signature;
   settingsSaveQueue=settingsSaveQueue.then(async()=>{try{state=await window.water.saveSettings(value);}catch(e){lastValue='';toast(e.message||String(e));}});
  };
- form.onchange=e=>{if(e.target.matches('[data-floating-ball],[data-floating-ball-amount]'))return;clearTimeout(saveTimer);save();};
- form.oninput=e=>{if(e.target.matches('[data-floating-ball],[data-floating-ball-amount]'))return;clearTimeout(saveTimer);saveTimer=setTimeout(()=>{if(form.checkValidity())save();},400);};
+ const ballFields='[data-floating-ball],[data-floating-ball-amount],[data-ball-character],[data-ball-voice]';
+ form.onchange=e=>{if(e.target.matches(ballFields))return;clearTimeout(saveTimer);save();};
+ form.oninput=e=>{if(e.target.matches(ballFields))return;clearTimeout(saveTimer);saveTimer=setTimeout(()=>{if(form.checkValidity())save();},400);};
  const floatingBall=form.querySelector('[data-floating-ball]');
  if(floatingBall&&window.water.floatingBallStatus){
   window.water.floatingBallStatus().then(enabled=>{floatingBall.checked=enabled;floatingBall.disabled=false;}).catch(e=>toast(e.message||String(e)));
@@ -190,6 +196,26 @@ function bindSettings() {
   };
   ballAmount.onchange=saveAmount;
   ballAmount.oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>{if(ballAmount.checkValidity())saveAmount();},400);};
+ }
+ const character=form.querySelector('[data-ball-character]'),voice=form.querySelector('[data-ball-voice]');
+ if(character){
+  const voiceRow=voice.closest('.setting-row');
+  voiceRow.hidden=true;
+  let saved;
+  const renderCompanion=value=>{
+   saved=value;
+   character.value=value.character;
+   voice.checked=value.voice;
+   voiceRow.hidden=value.character!=='kurapika';
+   character.disabled=voice.disabled=false;
+  };
+  window.water.floatingBallCompanion?.().then(renderCompanion).catch(e=>toast(e.message||String(e)));
+  character.onchange=voice.onchange=async()=>{
+   const next={character:character.value,voice:voice.checked};
+   character.disabled=voice.disabled=true;
+   try{await window.water.setFloatingBallCompanion(next);renderCompanion(next);}
+   catch(e){renderCompanion(saved);toast(e.message||String(e));}
+  };
  }
  window.water.notifications?.bind();
  if($('preview'))$('preview').onclick=()=>run(()=>window.water.preview($('placement').value));
