@@ -144,8 +144,7 @@ function settingsPage() {
  const ballSettings=window.water.desktop?
   row('显示桌面悬浮球','<input aria-label="显示桌面悬浮球" data-floating-ball type="checkbox" disabled>') +
   row('双击悬浮球加水量','<label class="input-unit"><input aria-label="双击悬浮球加水量" data-floating-ball-amount type="number" min="1" max="5000" step="1" value="200" required disabled>ml</label>')+
-  row('悬浮球角色','<select aria-label="悬浮球角色" data-ball-character disabled><option value="miaomiao">猫娘喵喵</option><option value="kurapika">酷拉皮卡</option></select>','双击角色查看今日饮水进度')+
-  row('酷拉皮卡日语配音','<input aria-label="酷拉皮卡日语配音" type="checkbox" data-ball-voice disabled>','在本机播放合成语音，关闭后仍显示中文气泡'):'';
+  '<companion-picker></companion-picker>':'';
  return '<form id="settings-form" class="settings-wrap">'+
  '<section class="card setting-card"><h2>'+uiIcon('drop')+'饮水设置</h2>'+row('每日目标','<label class="input-unit"><input aria-label="每日目标" name="goal" type="number" min="100" max="10000" value="'+s.goal+'" required>ml</label>')+
  row('快捷饮水量','<div class="inline paired-amounts">'+q.map((n,i)=>'<label class="input-unit"><input aria-label="快捷饮水量 '+(i+1)+'" name="quick'+i+'" type="number" min="1" max="5000" value="'+n+'" required>ml</label>').join('')+'</div>','首页快捷添加的两种容量')+'</section>'+
@@ -196,26 +195,6 @@ function bindSettings() {
   };
   ballAmount.onchange=saveAmount;
   ballAmount.oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>{if(ballAmount.checkValidity())saveAmount();},400);};
- }
- const character=form.querySelector('[data-ball-character]'),voice=form.querySelector('[data-ball-voice]');
- if(character){
-  const voiceRow=voice.closest('.setting-row');
-  voiceRow.hidden=true;
-  let saved;
-  const renderCompanion=value=>{
-   saved=value;
-   character.value=value.character;
-   voice.checked=value.voice;
-   voiceRow.hidden=value.character!=='kurapika';
-   character.disabled=voice.disabled=false;
-  };
-  window.water.floatingBallCompanion?.().then(renderCompanion).catch(e=>toast(e.message||String(e)));
-  character.onchange=voice.onchange=async()=>{
-   const next={character:character.value,voice:voice.checked};
-   character.disabled=voice.disabled=true;
-   try{await window.water.setFloatingBallCompanion(next);renderCompanion(next);}
-   catch(e){renderCompanion(saved);toast(e.message||String(e));}
-  };
  }
  window.water.notifications?.bind();
  if($('preview'))$('preview').onclick=()=>run(()=>window.water.preview($('placement').value));
