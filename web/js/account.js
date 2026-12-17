@@ -59,17 +59,54 @@ function syncPage(){
 }
 
 function leaderboardPage(){
- return `<section class="card ranking-card"><div class="card-heading"><h2>饮水排行榜</h2><button class="text-button" id="ranking-refresh">刷新</button></div><div class="tabs ranking-tabs">${[['day','今日'],['week','本周'],['month','本月'],['year','今年']].map(([k,n])=>`<button data-ranking="${k}" class="${rankingPeriod===k?'active':''}">${n}</button>`).join('')}</div><div id="ranking-result" aria-live="polite"></div></section>`;
+ return `<section class="card ranking-card"><div class="card-heading"><h2>饮水排行榜</h2><button class="text-button" id="ranking-refresh" aria-live="polite">刷新</button></div><div class="tabs ranking-tabs">${[['day','今日'],['week','本周'],['month','本月'],['year','今年']].map(([k,n])=>`<button data-ranking="${k}" class="${rankingPeriod===k?'active':''}">${n}</button>`).join('')}</div><div id="ranking-result" aria-live="polite"></div></section>`;
+}
+function rankingTable(rows,loading=false){
+ return `<div class="table-scroll"><table class="ranking-table"${loading?' aria-hidden="true"':''}><thead><tr><th>排名</th><th>用户</th><th>饮水量</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+function rankingSkeleton(){
+ const row='<tr><td><i></i></td><td><div class="ranking-user"><i class="avatar"></i><i></i></div></td><td><i></i></td></tr>';
+ return rankingTable(row.repeat(6),true);
 }
 async function loadRanking(){
- const generation=++rankingGeneration;
+ const generation=++rankingGeneration,container=$('ranking-result'),refresh=$('ranking-refresh');
+ const current=()=>container.isConnected&&generation===rankingGeneration;
+ const refreshing=Number(container.dataset.page)===rankingPage;
+ container.setAttribute('aria-busy','true');
+ refresh.disabled=true;
+ const buttons=container.querySelectorAll('button:enabled');
+ buttons.forEach(b=>b.disabled=true);
+ // 快速响应直接呈现结果，避免占位动画一闪而过。
+ const timer=setTimeout(()=>{
+  if(!current())return;
+  refresh.textContent=refreshing?'刷新中…':'加载中…';
+  if(!refreshing)container.innerHTML=rankingSkeleton();
+ },180);
  try{
   const result=await window.water.cloud('leaderboard',{period:rankingPeriod,page:rankingPage});
-  if(page!=='leaderboard'||generation!==rankingGeneration)return;
+  if(!current())return;
   const pages=Math.max(1,Math.ceil(result.total/result.pageSize));
-  $('ranking-result').innerHTML=`<div class="table-scroll"><table class="ranking-table"><thead><tr><th>排名</th><th>用户</th><th>饮水量</th></tr></thead><tbody>${result.items.map(r=>`<tr class="${r.userId===state.account?.user.id?'is-me':''}"><td>${r.rank}</td><td><div class="ranking-user">${avatarMarkup(r)}<span>${esc(r.nickname)}${r.userId===state.account?.user.id?' · 我':''}</span></div></td><td>${volume(r.amount)}</td></tr>`).join('')}</tbody></table></div><div class="ranking-pagination"><button class="secondary" id="ranking-prev" ${result.page<=1?'disabled':''}>上一页</button><span>${result.page} / ${pages}</span><button class="secondary" id="ranking-next" ${result.page>=pages?'disabled':''}>下一页</button></div>`;
+  const rows=result.items.map(r=>`<tr class="${r.userId===state.account?.user.id?'is-me':''}"><td>${r.rank}</td><td><div class="ranking-user">${avatarMarkup(r)}<span>${esc(r.nickname)}${r.userId===state.account?.user.id?' · 我':''}</span></div></td><td>${volume(r.amount)}</td></tr>`).join('');
+  container.innerHTML=rankingTable(rows)+`<div class="ranking-pagination"><button class="secondary" id="ranking-prev" ${result.page<=1?'disabled':''}>上一页</button><span>${result.page} / ${pages}</span><button class="secondary" id="ranking-next" ${result.page>=pages?'disabled':''}>下一页</button></div>`;
+  container.dataset.page=result.page;
   $('ranking-prev').onclick=()=>{rankingPage--;loadRanking();};$('ranking-next').onclick=()=>{rankingPage++;loadRanking();};
- }catch(e){if(page==='leaderboard'&&generation===rankingGeneration)$('ranking-result').textContent=e.message||String(e);}
+ }catch(e){
+  if(!current())return;
+  if(refreshing)toast('刷新失败，已保留原榜单。'+(e.message||String(e)));
+  else{
+   delete container.dataset.page;
+   container.innerHTML=`<div class="ranking-error"><span>排行榜加载失败，${esc(e.message||String(e))}</span><button class="secondary" id="ranking-retry">重试</button></div>`;
+   $('ranking-retry').onclick=loadRanking;
+  }
+ }finally{
+  clearTimeout(timer);
+  if(current()){
+   container.setAttribute('aria-busy','false');
+   refresh.textContent='刷新';
+   refresh.disabled=false;
+   buttons.forEach(b=>b.disabled=false);
+  }
+ }
 }
 async function prepareAvatar(file){
  if(!['image/jpeg','image/png'].includes(file.type)||file.size>5*1024*1024)throw Error('请选择不超过 5 MB 的 JPG 或 PNG 图片');
@@ -96,7 +133,7 @@ async function checkMigration(){
  }catch(e){if(container.isConnected){container.textContent=e.message||String(e);const button=document.createElement('button');button.className='secondary';button.textContent='重试';button.onclick=checkMigration;container.append(button);}}
 }
 function bindCloudPage(){
- if(page==='leaderboard'){document.querySelectorAll('[data-ranking]').forEach(b=>b.onclick=()=>{rankingPeriod=b.dataset.ranking;rankingPage=1;render();});$('ranking-refresh').onclick=loadRanking;loadRanking();}
+ if(page==='leaderboard'){document.querySelectorAll('[data-ranking]').forEach(b=>b.onclick=()=>{if(rankingPeriod===b.dataset.ranking&&rankingPage===1)return;rankingPeriod=b.dataset.ranking;rankingPage=1;render();});$('ranking-refresh').onclick=loadRanking;loadRanking();}
  if(page==='account'){bindAuth();bindAccountManagement();if(state.account)bindUserSettings();}
  if(!['account','sync'].includes(page))return;
  if($('sync-now'))$('sync-now').onclick=()=>run(async()=>{state=await window.water.cloud(window.water.desktop?'refresh':'sync');render();});

@@ -266,6 +266,14 @@ input:where(:not([type=checkbox],[type=file])):enabled:focus,select:enabled:focu
 .ranking-card .table-scroll,.table-scroll{border-radius:12px}
 .ranking-table tbody tr:not(.is-me):hover,.day-table tbody tr:hover{background:#f6faf8}
 .ranking-pagination .secondary,.detail-pagination .secondary{padding-inline:13px;font-size:13px}
+.ranking-error{display:grid;justify-items:center;gap:16px;padding:48px 12px;text-align:center;color:var(--muted);font-size:14px}
+.ranking-table[aria-hidden] tbody{animation:ranking-pulse 1.4s ease-in-out infinite}
+.ranking-table[aria-hidden] i{display:block;background:#e2ede7}
+.ranking-table[aria-hidden] i:not(.avatar){width:22px;height:12px;border-radius:6px}
+.ranking-table[aria-hidden] .ranking-user i:last-child{width:clamp(52px,10vw,106px)}
+.ranking-table[aria-hidden] tr:nth-child(even) .ranking-user i:last-child{width:clamp(42px,7vw,76px)}
+.ranking-table[aria-hidden] td:last-child i{width:52px;margin-left:auto}
+@keyframes ranking-pulse{50%{opacity:.45}}
 .detail-pagination select{font-variant-numeric:tabular-nums;font-size:13px}
 .account-menu{border-radius:15px;box-shadow:0 10px 30px #103d3017}
 .account-menu button{border-radius:9px;min-height:40px}
@@ -430,6 +438,7 @@ input[type=checkbox]:not(:disabled):hover{box-shadow:0 0 0 4px #269c7910}
   input:focus,select:focus,.input-unit:focus-within{outline:2px solid Highlight}
 }
 @media(prefers-reduced-motion:reduce){
+  .ranking-table[aria-hidden] tbody{animation:none}
   button,a.release-link,input[type=checkbox]:before{transition:none}
   button:enabled:active,a.release-link:active{transform:none}
 }
